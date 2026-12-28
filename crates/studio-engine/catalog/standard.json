@@ -27,7 +27,9 @@
     "water_temp": { "name": { "en": "Water temperature", "fr": "Température d'eau", "de": "Wassertemperatur", "it": "Temperatura acqua", "es": "Temperatura del agua" }, "unit": "°C", "decimals": 0 },
     "oil_temp": { "name": { "en": "Oil temperature", "fr": "Température d'huile", "de": "Öltemperatur", "it": "Temperatura olio", "es": "Temperatura del aceite" }, "unit": "°C", "decimals": 0 },
     "oil_pressure": { "name": { "en": "Oil pressure", "fr": "Pression d'huile", "de": "Öldruck", "it": "Pressione olio", "es": "Presión de aceite" }, "unit": "bar", "decimals": 1 },
-    "battery": { "name": { "en": "Battery", "fr": "Batterie", "de": "Batterie", "it": "Batteria", "es": "Batería" }, "unit": "V", "decimals": 1 }
+    "battery": { "name": { "en": "Battery", "fr": "Batterie", "de": "Batterie", "it": "Batteria", "es": "Batería" }, "unit": "V", "decimals": 1 },
+    "heart_rate": { "name": { "en": "Heart rate", "fr": "Fréquence cardiaque", "de": "Herzfrequenz", "it": "Frequenza cardiaca", "es": "Frecuencia cardíaca" }, "unit": "bpm", "decimals": 0 },
+    "rr_interval": { "name": { "en": "RR interval", "fr": "Intervalle RR", "de": "RR-Intervall", "it": "Intervallo RR", "es": "Intervalo RR" }, "unit": "ms", "decimals": 0 }
   },
   "fields": {
     "*.time": { "channel": "time" },
