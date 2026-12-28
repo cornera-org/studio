@@ -68,7 +68,7 @@ export function lookOf(state: Studio, id: string): ChannelLook {
     id,
     name: channelName(state.catalog, id, languageOf(state), channel?.name),
     unit: channel?.unit ?? style?.unit ?? "",
-    decimals: style?.decimals ?? decimalsFor(span),
+    decimals: style?.decimals ?? channel?.decimals ?? decimalsFor(span),
     step: channel?.step ?? false,
     min: style?.min ?? undefined,
     max: style?.max ?? undefined,

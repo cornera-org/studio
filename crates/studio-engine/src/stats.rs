@@ -61,6 +61,7 @@ mod tests {
             id: "x".into(),
             name: None,
             unit: String::new(),
+            decimals: None,
             step: false,
             time: Arc::new(time.to_vec()),
             values: Arc::new(values.to_vec()),

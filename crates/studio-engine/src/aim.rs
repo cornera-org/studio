@@ -531,6 +531,7 @@ impl Reader {
                     name: it.name.clone(),
                     unit: Some(it.unit().to_owned()),
                     values: it.values.clone(),
+                    ..Column::default()
                 },
             ])
         }));

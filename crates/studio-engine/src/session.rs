@@ -127,11 +127,12 @@ impl Session {
     }
 
     fn add(&mut self, table: Table, catalog: &Catalog) {
+        let described = table.described();
         let named: Vec<(Option<String>, String, Column)> = table
             .columns
             .into_iter()
             .map(|column| {
-                let field = catalog.field(&table.name, &foreign::slug(&column.name));
+                let field = catalog.field(&table.name, &foreign::slug(&column.name), described);
                 let style = field
                     .channel
                     .as_ref()
@@ -155,8 +156,10 @@ impl Session {
         let place = find("latitude").zip(find("longitude"));
         let good: Vec<usize> = (0..time.values.len())
             .filter(|&row| {
-                let nowhere = place
-                    .is_some_and(|(lat, lon)| lat.2.values[row] == 0.0 && lon.2.values[row] == 0.0);
+                let nowhere = place.is_some_and(|(lat, lon)| {
+                    let [lat, lon] = [lat, lon].map(|it| it.2.values[row]);
+                    lat == 0.0 && lon == 0.0 || described && (lat + lon).is_nan()
+                });
                 let good = time.values[row] > last && !nowhere;
                 if good {
                     last = time.values[row];
@@ -173,16 +176,30 @@ impl Session {
             if channel.as_deref() == Some("time") {
                 continue;
             }
+            let mut time = Arc::clone(&shared);
+            let mut values: Vec<f64> = good.iter().map(|row| column.values[*row]).collect();
+            if described && values.iter().any(|it| it.is_nan()) {
+                // Of one sensor, some values may come less often than others.
+                let there = |(_, value): &(&f64, &f64)| !value.is_nan();
+                let (at, found) = shared.iter().zip(&values).filter(there).unzip();
+                (time, values) = (Arc::new(at), found);
+                if values.is_empty() {
+                    continue;
+                }
+            }
             let own = format!("{}.{}", table.name, foreign::slug(&column.name));
             let standard = channel.filter(|it| self.channel(it).is_none());
             let id = standard.clone().unwrap_or_else(|| self.free_id(own));
             self.channels.push(Channel {
-                step: catalog.channels.get(&id).is_some_and(|it| it.hold),
-                name: standard.is_none().then_some(column.name),
+                step: column.step || catalog.channels.get(&id).is_some_and(|it| it.hold),
+                name: standard
+                    .is_none()
+                    .then(|| column.title.unwrap_or(column.name)),
+                decimals: column.decimals.or(described.then_some(0)),
                 id,
                 unit,
-                time: Arc::clone(&shared),
-                values: Arc::new(good.iter().map(|row| column.values[*row]).collect()),
+                time,
+                values: Arc::new(values),
             });
         }
     }
@@ -265,7 +282,9 @@ fn join(mut parts: impl Iterator<Item = Table>) -> Option<Table> {
     let mut whole = parts.next()?;
     for part in parts {
         // The same fields, unless the logger's software changed in between.
-        if part.columns.len() != whole.columns.len() {
+        let names =
+            |it: &Table| -> Vec<String> { it.columns.iter().map(|it| it.name.clone()).collect() };
+        if names(&part) != names(&whole) {
             continue;
         }
         for (column, more) in whole.columns.iter_mut().zip(part.columns) {

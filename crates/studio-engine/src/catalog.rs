@@ -157,9 +157,11 @@ impl Catalog {
     }
 
     /// What a field of a recording is. One that is called like a channel is that
-    /// channel.
-    pub fn field(&self, stream: &str, field: &str) -> Field {
-        let any = self.fields.get(&format!("*.{field}"));
+    /// channel. If the recording describes it, only its own entry counts: the
+    /// speed of the wind is not the one of the car.
+    pub fn field(&self, stream: &str, field: &str, described: bool) -> Field {
+        let guess = !described || field == "time";
+        let any = self.fields.get(&format!("*.{field}")).filter(|_| guess);
         let own = self.fields.get(&format!("{stream}.{field}"));
         let pick = |part: fn(&Field) -> &Option<String>| {
             [own, any]
@@ -169,7 +171,7 @@ impl Catalog {
         };
         Field {
             channel: pick(|it| &it.channel)
-                .or_else(|| self.channels.contains_key(field).then(|| field.to_owned())),
+                .or_else(|| (guess && self.channels.contains_key(field)).then(|| field.to_owned())),
             unit: pick(|it| &it.unit),
         }
     }
@@ -232,19 +234,22 @@ mod tests {
             (Some("mph"), Some(1))
         );
         assert_eq!(
-            catalog.field("any", "rh").channel.as_deref(),
+            catalog.field("any", "rh", false).channel.as_deref(),
             Some("ride_height")
         );
-        let time = catalog.field("gps", "time");
+        let time = catalog.field("gps", "time", false);
         assert_eq!(
             (time.channel.as_deref(), time.unit.as_deref()),
             (Some("time"), Some("us"))
         );
         assert_eq!(
-            catalog.field("any", "ride_height").channel.as_deref(),
+            catalog
+                .field("any", "ride_height", false)
+                .channel
+                .as_deref(),
             Some("ride_height")
         );
-        assert_eq!(catalog.field("any", "other").channel, None);
+        assert_eq!(catalog.field("any", "other", false).channel, None);
         assert_eq!(catalog.devices.len(), 2);
     }
 }

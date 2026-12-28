@@ -63,6 +63,8 @@ pub struct ChannelInfo {
     pub unit: String,
     /// Others that it can be shown in.
     pub units: Vec<String>,
+    /// After the decimal point, if the recording tells.
+    pub decimals: Option<u8>,
     /// Holds its value until the next one.
     pub step: bool,
     /// In samples per second.
@@ -426,6 +428,7 @@ fn describe(channel: &Channel) -> ChannelInfo {
             .into_iter()
             .map(str::to_owned)
             .collect(),
+        decimals: channel.decimals,
         step: channel.step,
         rate: channel.rate(),
         min: good().reduce(f64::min),

@@ -75,6 +75,20 @@ field that is called like a channel is that channel.
 
 A channel nobody knows is still there, with the ID `stream.field`.
 
+### Recordings that describe themselves
+
+A new sensor needs no catalog if its Avro schema tells what it records. Next to its
+`"name"`, a field may have:
+
+- `title`: what people call it.
+- `unit`, and `digits` to show after the decimal point.
+- `step`: true if it keeps its value until the next one, like a gear.
+
+NaN is a missing value. Once a field of a stream has a `title`, only
+`stream.field` counts for that stream, not `*.field`: the speed of the wind is not
+the one of the car. An entry in `channels` for the ID `stream.field` translates the
+title or changes how it is shown.
+
 ## devices
 
 What a logger announces on the network (mDNS), and the protocol it speaks.

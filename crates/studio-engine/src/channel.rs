@@ -13,6 +13,8 @@ pub struct Channel {
     /// What the recording calls it, if that says more than the ID.
     pub name: Option<String>,
     pub unit: String,
+    /// After the decimal point, if the recording tells.
+    pub decimals: Option<u8>,
     /// Holds its value until the next one, like a gear.
     pub step: bool,
     /// Seconds since the session began, always rising. Channels of one stream
@@ -134,6 +136,7 @@ mod tests {
             id: "speed".into(),
             name: None,
             unit: "km/h".into(),
+            decimals: None,
             step: false,
             time: Arc::new(vec![0.0]),
             values: Arc::new(vec![36.0]),

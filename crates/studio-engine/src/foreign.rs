@@ -115,6 +115,7 @@ pub fn column(name: &str, unit: &str, values: Vec<f64>) -> Column {
         name: name.to_owned(),
         unit: Some(unit.to_owned()),
         values,
+        ..Column::default()
     }
 }
 
@@ -212,6 +213,7 @@ fn csv(text: &str, catalog: &Catalog) -> Option<Found> {
                 name: name.to_owned(),
                 unit: Some(symbol.unwrap_or_default().to_owned()),
                 values: Vec::new(),
+                ..Column::default()
             }
         })
         .collect();
@@ -227,7 +229,7 @@ fn csv(text: &str, catalog: &Catalog) -> Option<Found> {
     columns.retain(|it| !it.name.is_empty() && it.values.iter().any(|it| it.is_finite()));
 
     let is_time = |it: &Column| {
-        let field = catalog.field("csv", &slug(&it.name));
+        let field = catalog.field("csv", &slug(&it.name), false);
         field.channel.as_deref() == Some("time")
     };
     let place = columns.iter().position(is_time)?;

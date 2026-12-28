@@ -176,6 +176,7 @@ pub fn read(bytes: &[u8], catalog: &Catalog, choice: &Choice) -> Option<Found> {
         name: name.to_owned(),
         unit: Some(unit.to_owned()),
         values: rows.iter().map(|row| value(&frames[*row])).collect(),
+        ..Column::default()
     };
     let place = |frame: &Frame| {
         let [x, _, y] = frame.position();
@@ -199,6 +200,7 @@ pub fn read(bytes: &[u8], catalog: &Catalog, choice: &Choice) -> Option<Found> {
             name: "time".into(),
             unit: Some("s".into()),
             values: rows.iter().map(|row| *row as f64 * interval).collect(),
+            ..Column::default()
         },
         each("latitude", "°", &|it| place(it)[0]),
         each("longitude", "°", &|it| place(it)[1]),

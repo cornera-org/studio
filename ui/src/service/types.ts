@@ -153,6 +153,10 @@ name: string | null, unit: string,
  */
 units: Array<string>,
 /**
+ * After the decimal point, if the recording tells.
+ */
+decimals: number | null,
+/**
  * Holds its value until the next one.
  */
 step: boolean,

@@ -1,6 +1,8 @@
 {
   "fields": {
     "*.time": { "unit": "ms" },
+    "gps.lat": { "channel": "latitude" },
+    "gps.lon": { "channel": "longitude" },
     "gps.spd": { "channel": "speed" },
     "gps.hdg": { "channel": "heading" },
     "gps.alt": { "channel": "altitude" },
@@ -12,9 +14,13 @@
     "imu.gx": { "channel": "turn_x" },
     "imu.gy": { "channel": "turn_y" },
     "imu.gz": { "channel": "turn_z" },
+    "obd.rpm": { "channel": "rpm" },
     "obd.speed": { "channel": "wheel_speed" },
-    "heart_rate.value": { "channel": "heart_rate", "unit": "bpm" },
-    "rr_interval.value": { "channel": "rr_interval", "unit": "ms" },
+    "obd.throttle": { "channel": "throttle" },
+    "obd.gear": { "channel": "gear" },
+    "obd.coolant": { "channel": "water_temp" },
+    "heart.bpm": { "channel": "heart_rate" },
+    "heart.rr_ms": { "channel": "rr_interval" },
     "lap.lap_delta_ms": { "unit": "ms" }
   },
   "devices": [{ "service": "_cornera-mako._tcp", "port": 8443, "protocol": "cornera-lan-1" }],

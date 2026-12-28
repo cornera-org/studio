@@ -167,6 +167,7 @@ mod tests {
             id: "x".into(),
             name: None,
             unit: String::new(),
+            decimals: None,
             step: false,
             time: Arc::new((0..values.len()).map(|it| it as f64 / rate).collect()),
             values: Arc::new(values),

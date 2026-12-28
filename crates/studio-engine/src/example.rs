@@ -275,6 +275,7 @@ pub fn session(created: f64) -> Vec<Table> {
             name: "time".into(),
             unit: Some("ms".into()),
             values: time,
+            ..Column::default()
         }];
         for (field, unit, values) in ride.channels.iter().filter(|it| fields.contains(&it.0)) {
             let hold = matches!(*field, "gear" | "heading");
@@ -285,6 +286,7 @@ pub fn session(created: f64) -> Vec<Table> {
                     .iter()
                     .map(|now| value_at(&ride.time, values, hold, *now))
                     .collect(),
+                ..Column::default()
             });
         }
         Table {

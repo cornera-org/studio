@@ -14,17 +14,29 @@ pub struct Table {
     pub columns: Vec<Column>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Column {
     pub name: String,
+    /// What people call it, if the recording tells.
+    pub title: Option<String>,
     /// If the recording tells.
     pub unit: Option<String>,
+    /// After the decimal point, if the recording tells.
+    pub decimals: Option<u8>,
+    /// Holds its value until the next one, like a gear.
+    pub step: bool,
+    /// NaN is missing.
     pub values: Vec<f64>,
 }
 
 impl Table {
     pub fn rows(&self) -> usize {
         self.columns.first().map_or(0, |it| it.values.len())
+    }
+
+    /// Whether the recording tells what its columns are, so nobody has to guess.
+    pub fn described(&self) -> bool {
+        self.columns.iter().any(|it| it.title.is_some())
     }
 
     pub fn column(&self, name: &str) -> Option<&Column> {
@@ -54,8 +66,15 @@ struct Field {
     name: String,
     #[serde(rename = "type")]
     kind: Kind,
+    title: Option<String>,
     unit: Option<String>,
+    digits: Option<f64>,
+    #[serde(default)]
+    step: bool,
 }
+
+/// More say nothing, and make numbers that nobody can read.
+const MOST_DECIMALS: f64 = 9.0;
 
 const MAGIC: &[u8] = b"Obj\x01";
 const MARKER: usize = 16;
@@ -121,7 +140,10 @@ pub fn read(bytes: &[u8]) -> Result<Table> {
             .iter()
             .map(|field| Column {
                 name: field.name.clone(),
+                title: field.title.clone().filter(|it| !it.trim().is_empty()),
                 unit: field.unit.clone(),
+                decimals: field.digits.map(|it| it.clamp(0.0, MOST_DECIMALS) as u8),
+                step: field.step,
                 values: Vec::new(),
             })
             .collect(),
@@ -233,7 +255,10 @@ pub fn write(table: &Table) -> Vec<u8> {
     let field = |it: &Column| {
         let whole = it.values.iter().all(|it| it.fract() == 0.0);
         let kind = if whole { "long" } else { "double" };
-        serde_json::json!({ "name": it.name, "type": kind, "unit": it.unit })
+        serde_json::json!({
+            "name": it.name, "type": kind, "title": it.title, "unit": it.unit,
+            "digits": it.decimals, "step": it.step,
+        })
     };
     let fields: Vec<_> = table.columns.iter().map(field).collect();
     let long: Vec<bool> = fields.iter().map(|it| it["type"] == "long").collect();
@@ -327,6 +352,7 @@ mod tests {
             name: name.into(),
             unit: Some("m".into()),
             values,
+            ..Column::default()
         };
         let count = (0..2500).map(|it| f64::from(it) - 1000.0).collect();
         let table = Table {
