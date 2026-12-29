@@ -91,7 +91,6 @@ export const de: Dictionary = {
     pair: "Koppeln",
     pairHint: "Zuerst am Gerät den Kopplungsmodus einschalten.",
     code: "Mit dem Gerät vergleichen und dort bestätigen",
-    recording: "Zeichnet auf",
     stop: "Stopp",
     upToDate: "Alles ist kopiert",
   },

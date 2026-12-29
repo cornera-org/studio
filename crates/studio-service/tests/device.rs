@@ -42,11 +42,11 @@ impl Unit {
         self.tool(&["ssh", commands])
     }
 
-    /// What its screen or its phone app would ask for.
-    fn request(&self, method: &str, params: &Value) {
+    /// What its screen or its phone app would ask one of its programs for.
+    fn request(&self, program: &str, method: &str, params: &Value) {
         let request = json!({ "id": 1, "method": method, "params": params });
         self.run(&format!(
-            "mosquitto_pub -t hub/rpc/request -m '{request}' && sleep 1"
+            "mosquitto_pub -t {program}/rpc/request -m '{request}' && sleep 1"
         ));
     }
 }
@@ -101,10 +101,6 @@ fn check(unit: &Unit, number: &str, files: &[(String, u64, String)]) {
     assert_eq!(here, there);
 }
 
-fn size(files: &[(String, u64, String)]) -> u64 {
-    files.iter().map(|it| it.1).sum()
-}
-
 /// One after the other, as it takes a while to start one.
 #[test]
 #[ignore = "needs a virtual device: tools/simulator.sh"]
@@ -125,7 +121,11 @@ fn a_virtual_device() {
     );
 
     // Both show the same code, and somebody confirms it on the device.
-    unit.request("bluetooth.pairing.mode.set", &json!({ "enabled": true }));
+    unit.request(
+        "hub",
+        "bluetooth.pairing.mode.set",
+        &json!({ "enabled": true }),
+    );
     std::thread::scope(|scope| {
         let pairing = scope.spawn(|| studio.json(&find));
         let code = wait("the code", 20, || {
@@ -148,46 +148,39 @@ fn a_virtual_device() {
     let device = start["devices"][0]["name"].as_str().unwrap().to_owned();
     assert_eq!(start["devices"].as_array().unwrap().len(), 1, "{start}");
 
-    // Copies what is still being recorded, and then only what is new.
+    // It records by itself only while it moves.
+    let recordings = format!("ls {RECORDINGS} | sort -n | tail -n 1");
+    unit.request("logger", "session.create", &json!({ "name": "Test" }));
+    let id = unit.run(&recordings).trim().to_owned();
+    let number: u32 = id.parse().expect("a session");
+    unit.request("logger", "session.start", &json!({ "id": number }));
+    std::thread::sleep(Duration::from_secs(15));
     let list = json!({ "do": "list_recordings", "name": device });
-    let active = |least: u64| {
-        wait("a recording", 60, || {
-            let all = studio.json(&list);
-            let mut all = all.as_array().unwrap().iter();
-            all.find(|it| it["active"] == true && it["missing"].as_u64() >= Some(least))
-                .cloned()
-        })
-    };
-    let first = active(10_000);
-    let number = first["id"].as_str().unwrap().to_owned();
-    let copy = json!({ "do": "copy_recordings", "name": device, "ids": [number] });
-    studio.json(&copy);
-    let session = studio.json(&list);
-    let session = session.as_array().unwrap().iter();
-    let session = session
-        .filter_map(|it| it["copied"].as_str())
-        .next()
-        .unwrap()
-        .to_owned();
-    let before = files(&studio, &session);
-    assert!(before.len() >= 15, "{before:?}");
-    check(&unit, &number, &before);
+    assert_eq!(studio.json(&list), json!([]), "it is not over yet");
+    unit.request("logger", "session.stop", &json!({ "id": number }));
+    let first = wait("a recording", 60, || {
+        let all = studio.json(&list);
+        all.as_array().unwrap().first().cloned()
+    });
+    assert_eq!(first["id"], json!(id));
+    assert!(first["missing"].as_u64() > Some(10_000), "{first}");
+    assert_eq!(first["copied"], Value::Null);
+    studio.json(&json!({ "do": "copy_recordings", "name": device, "ids": [id] }));
+    let all = studio.json(&list);
+    let all = all.as_array().unwrap();
+    let same = all.iter().find(|it| it["id"] == json!(id)).unwrap();
+    assert_eq!(same["missing"], json!(0));
+    let session = same["copied"].as_str().unwrap().to_owned();
+    let copied = files(&studio, &session);
+    assert!(copied.len() >= 15, "{copied:?}");
+    check(&unit, &id, &copied);
     let channels = |studio: &Studio| {
         let detail = studio.json(&json!({ "do": "open", "id": session }));
         detail["channels"].as_array().unwrap().len()
     };
-    // Not all of them may have stored something yet.
-    assert!(channels(&studio) > 0);
+    assert_eq!(channels(&studio), 15);
 
-    let second = active(10_000);
-    assert_eq!(second["copied"], json!(session));
-    studio.json(&copy);
-    let after = files(&studio, &session);
-    assert!(size(&after) >= size(&before) + 10_000);
-    check(&unit, &number, &after);
-
-    // Another computer gets all of it by itself, once the ride is over: here
-    // with a power cut, as on a bike.
+    // Another computer gets all of it by itself, once the ride is over.
     let other = Studio::new();
     let receiver = other.json(&json!({ "do": "receive", "on": true }));
     assert_eq!(receiver["problem"], Value::Null);
@@ -198,13 +191,7 @@ fn a_virtual_device() {
         "fingerprint": part(&receiver, "f"),
         "name": part(&receiver, "n"),
     });
-    // A cut takes what is not on the disk yet. Copies made before it would have
-    // more than the device, so these wait for the disk, and the server for after.
-    unit.run("sync");
-    unit.tool(&["stop"]);
-    unit.tool(&["start"]);
-    unit.tool(&["wait", "300"]);
-    unit.request("upload.server.set", &server);
+    unit.request("hub", "upload.server.set", &server);
     let arrived = wait("the upload", 120, || {
         let start = other.json(&json!({ "do": "start" }));
         let id = start["sessions"][0]["id"].as_str()?.to_owned();
@@ -212,18 +199,6 @@ fn a_virtual_device() {
         Some(id)
     });
     assert_eq!(arrived, session);
-    let sent = files(&other, &arrived);
-    check(&unit, &number, &sent);
+    assert_eq!(files(&other, &arrived), copied);
     assert_eq!(channels(&other), 15);
-
-    // Nothing is missing here either once the rest is copied.
-    studio.json(&copy);
-    assert_eq!(files(&studio, &session), sent);
-    let all = studio.json(&list);
-    let all = all.as_array().unwrap();
-    let same = all.iter().find(|it| it["id"] == json!(number)).unwrap();
-    assert_eq!(
-        (&same["missing"], &same["active"]),
-        (&json!(0), &json!(false))
-    );
 }

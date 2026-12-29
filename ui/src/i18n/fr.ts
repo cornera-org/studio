@@ -91,7 +91,6 @@ export const fr: Dictionary = {
     pair: "Associer",
     pairHint: "Activez d'abord le mode association sur l'appareil.",
     code: "Comparez avec l'appareil, et confirmez dessus",
-    recording: "En cours",
     stop: "Arrêter",
     upToDate: "Tout est copié",
   },

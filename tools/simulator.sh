@@ -11,7 +11,7 @@
 set -euo pipefail
 
 sim=$(realpath "$1")
-release=${2:-0.1.0-rc.68}
+release=${2:-0.1.0-rc.83}
 cd "$(dirname "$0")/.."
 work=$PWD/target/simulator
 port=18543

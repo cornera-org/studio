@@ -420,12 +420,7 @@ function DeviceCard({ device }: { device: DeviceInfo }) {
               openMenu(event.currentTarget, [
                 ...(recordings ?? []).slice(0, 30).map((it) => ({
                   text: `${dayText(it.created)} ${clockText(it.created)} · ${lapTime(it.best)}`,
-                  key: [
-                    it.active ? words.devices.recording : "",
-                    it.missing > 0 ? bytes(it.missing) : words.devices.copied,
-                  ]
-                    .filter(Boolean)
-                    .join(" · "),
+                  key: it.missing > 0 ? bytes(it.missing) : words.devices.copied,
                   off: busy || it.missing === 0,
                   do: () => void copy([it.id]),
                 })),

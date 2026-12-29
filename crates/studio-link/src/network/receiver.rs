@@ -3,8 +3,8 @@
 //! this computer's own, and a key. The logger learns both from a code that its
 //! phone app scans.
 
-use super::{cornera_lan, pack, unhex};
-use crate::{Arrival, Error, Result, Shelf, hex, random};
+use super::{pack, unhex};
+use crate::{Arrival, Error, Result, Shelf, hex, random, session};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -325,7 +325,7 @@ impl Server {
         self.shelf.heard(&device);
         let nothing = || Ok(json!({ "files": [] }).to_string().into_bytes());
         // Every start of the device makes a session, also when nothing gets recorded.
-        if !asked.files.iter().any(|it| cornera_lan::is_data(&it.path)) {
+        if !asked.files.iter().any(|it| session::is_data(&it.path)) {
             return nothing();
         }
         let created = asked.session.created as f64;
@@ -345,7 +345,7 @@ impl Server {
         if missing.is_empty() {
             let new = self.new.lock().expect("no panics in here").remove(&folder);
             let arrival = Arrival {
-                laps: cornera_lan::laps(&folder.join("summary.json")),
+                laps: session::about(&folder).laps,
                 name: asked.session.name,
                 device,
                 id,

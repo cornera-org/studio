@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use studio_engine::catalog::Converter;
 use studio_engine::{Catalog, Choice, Lap, Session, World, alfano, foreign};
+use studio_link::session;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -331,7 +332,7 @@ impl Library {
             let before = count(imported);
             for from in found {
                 let taken = if from.is_dir() {
-                    self.take(&from, catalog, tracks, imported)
+                    self.take(&from, About::default(), catalog, tracks, imported)
                 } else {
                     self.import_one(&from, catalog, tracks, imported, nested)
                 };
@@ -359,19 +360,44 @@ impl Library {
             let folder = self.workspace()?;
             archive.extract(&folder.0)?;
             self.import_one(&folder.0, catalog, tracks, imported, nested + 1)
+        } else if extension == session::EXTENSION {
+            let folder = self.workspace()?;
+            session::unpack(path, &folder.0)?;
+            let its = session::about(&folder.0);
+            let event = its.is_unnamed().then(|| session::event_of(path)).flatten();
+            let about = About {
+                name: event.unwrap_or(its.name),
+                created: its.created,
+                laps: its.laps,
+                ..About::default()
+            };
+            self.take(&folder.0, about, catalog, tracks, imported)
+        } else if extension == session::EVENT {
+            let sessions = session::event(path).sessions;
+            if sessions.is_empty() {
+                return Err(Error::NotARecording);
+            }
+            for name in sessions {
+                let it = path.with_file_name(&name);
+                if let Err(error) = self.import_one(&it, catalog, tracks, imported, nested) {
+                    imported.failed.push((name, error));
+                }
+            }
+            Ok(())
         } else if let Some(converter) = converter {
             let folder = self.workspace()?;
             convert(converter, path, &folder.0)?;
-            self.take(&folder.0, catalog, tracks, imported)
+            self.take(&folder.0, About::default(), catalog, tracks, imported)
         } else {
-            self.take(path, catalog, tracks, imported)
+            self.take(path, About::default(), catalog, tracks, imported)
         }
     }
 
-    /// Copies one session.
+    /// Copies one session, with what is known about it already.
     fn take(
         &self,
         from: &Path,
+        about: About,
         catalog: &Catalog,
         tracks: &Tracks,
         imported: &mut Imported,
@@ -390,7 +416,7 @@ impl Library {
             let id = it.file_name()?.to_str().filter(|it| check_id(it).is_ok())?;
             Some((id.to_owned(), store::read::<About>(&it.join(ABOUT))?))
         });
-        let (id, mut about) = own.map_or((None, About::default()), |(id, it)| (Some(id), it));
+        let (id, mut about) = own.map_or((None, about), |(id, it)| (Some(id), it));
         let session = Session::open(&inside, catalog, &about.choice())?;
         if about.created == 0.0 {
             about.created = session.created.unwrap_or_else(|| modified(from));
@@ -511,6 +537,7 @@ fn wanted(path: &Path, catalog: &Catalog) -> bool {
     stream(path)
         || foreign::reads(path)
         || extension == ARCHIVE
+        || extension == session::EXTENSION
         || converters.any(|it| it.extensions.contains(&extension))
 }
 

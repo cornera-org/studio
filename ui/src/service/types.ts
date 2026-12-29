@@ -90,14 +90,13 @@ known: boolean,
  */
 near: boolean, };
 
-export type RemoteInfo = { id: string, name: string, created: number, active: boolean, laps: number, best: number | null,
+export type RemoteInfo = { id: string, name: string, created: number, laps: number, best: number | null,
 /**
  * In metres.
  */
 distance: number,
 /**
- * How much of it is not on this computer yet. One that is still recording
- * always has something new.
+ * How much of it is not on this computer yet.
  */
 missing: number,
 /**

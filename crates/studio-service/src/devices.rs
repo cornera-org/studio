@@ -7,12 +7,13 @@ use crate::{Error, NAME, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use studio_engine::Catalog;
-use studio_link::{Access, Finder, Place};
+use studio_link::{Access, Finder, Place, Recording, session};
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Known {
@@ -46,13 +47,11 @@ pub struct RemoteInfo {
     pub id: String,
     pub name: String,
     pub created: f64,
-    pub active: bool,
     pub laps: u32,
     pub best: Option<f64>,
     /// In metres.
     pub distance: f64,
-    /// How much of it is not on this computer yet. One that is still recording
-    /// always has something new.
+    /// How much of it is not on this computer yet.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub missing: u64,
     /// The session in the library, if it is there.
@@ -178,18 +177,14 @@ impl Devices {
             .into_iter()
             .map(|it| {
                 let own = own_id(name, &it.id, it.created);
-                let (known, folder) = (library.has(&own), library.files(&own));
-                // The others may change later, which alone is nothing to copy for.
-                let files = it.files.iter().filter(|it| it.grows || !known);
-                let missing = files.map(|it| it.missing(&folder.join(&it.path)));
+                let missing = Copy::of(&it, library.files(&own)).missing;
                 RemoteInfo {
                     created: it.created,
-                    active: it.active,
                     laps: it.laps.len() as u32,
                     best: it.laps.iter().map(|it| it.1 - it.0).reduce(f64::min),
                     distance: it.distance,
-                    missing: missing.sum(),
-                    copied: known.then_some(own),
+                    missing,
+                    copied: library.has(&own).then_some(own),
                     name: it.name,
                     id: it.id,
                 }
@@ -204,8 +199,7 @@ impl Devices {
     }
 
     /// Copies recordings and lets the library take them one by one. What an earlier copy
-    /// already got does not come again, so one that is still recording can come
-    /// in parts.
+    /// already got does not come again.
     pub fn copy(
         &self,
         name: &str,
@@ -220,22 +214,17 @@ impl Devices {
         wanted.retain(|it| ids.contains(&it.id));
         let wanted = wanted.into_iter().map(|it| {
             let id = own_id(name, &it.id, it.created);
-            let folder = library.files(&id);
-            (id, folder, it)
+            let copy = Copy::of(&it, library.files(&id));
+            (id, copy, it)
         });
         let wanted: Vec<_> = wanted.collect();
-        let missing = wanted.iter().flat_map(|(_, folder, it)| {
-            let files = it.files.iter();
-            files.map(|it| it.missing(&folder.join(&it.path)))
-        });
         let mut state = Progress {
             done: 0,
-            total: missing.sum(),
+            total: wanted.iter().map(|it| it.1.missing).sum(),
         };
-        for (id, folder, recording) in wanted {
-            for file in &recording.files {
-                let to = folder.join(&file.path);
-                let after = state.done + file.missing(&to);
+        for (id, copy, recording) in wanted {
+            if copy.missing > 0 {
+                let after = state.done + copy.missing;
                 let mut count = |bytes| {
                     state.done += bytes;
                     progress(&state);
@@ -245,7 +234,9 @@ impl Devices {
                         ControlFlow::Continue(())
                     }
                 };
-                link.fetch(file, &to, &mut count)?;
+                copy.clean()?;
+                link.fetch(&recording, &copy.part, &mut count)?;
+                copy.unpack()?;
                 state.done = after;
             }
             let mut about = library.get(&id).unwrap_or_else(|_| About {
@@ -262,6 +253,63 @@ impl Devices {
             }
         }
         Ok(())
+    }
+}
+
+/// One recording on its way into the library.
+struct Copy {
+    /// Its files, as the library has them.
+    folder: PathBuf,
+    /// The archive, until all of it is here.
+    part: PathBuf,
+    missing: u64,
+}
+
+impl Copy {
+    fn of(recording: &Recording, folder: PathBuf) -> Self {
+        let part = folder.with_file_name(format!("{}.part", recording.remote));
+        let missing = if session::size(&folder) == recording.size {
+            0
+        } else {
+            let have = fs::metadata(&part).map_or(0, |it| it.len());
+            // All of it may be here, but not in its place.
+            recording.size.saturating_sub(have).max(1)
+        };
+        Self {
+            folder,
+            part,
+            missing,
+        }
+    }
+
+    /// What is left of an archive that changed since.
+    fn clean(&self) -> Result<()> {
+        let Some(all) = self.part.parent().filter(|it| it.is_dir()) else {
+            return Ok(());
+        };
+        for it in fs::read_dir(all)?.flatten() {
+            let path = it.path();
+            if path != self.part && path.extension().is_some_and(|it| it == "part") {
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the files where they belong: all of them, or none.
+    fn unpack(&self) -> Result<()> {
+        let new = self.folder.with_extension("new");
+        if new.exists() {
+            fs::remove_dir_all(&new)?;
+        }
+        let done = session::unpack(&self.part, &new);
+        // A damaged one would only be damaged again.
+        fs::remove_file(&self.part)?;
+        done?;
+        if self.folder.exists() {
+            fs::remove_dir_all(&self.folder)?;
+        }
+        Ok(fs::rename(new, &self.folder)?)
     }
 }
 

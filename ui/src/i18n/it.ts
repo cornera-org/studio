@@ -91,7 +91,6 @@ export const it: Dictionary = {
     pair: "Associa",
     pairHint: "Attiva prima la modalità di associazione sul dispositivo.",
     code: "Confronta con il dispositivo e conferma lì",
-    recording: "In registrazione",
     stop: "Ferma",
     upToDate: "Tutto è copiato",
   },

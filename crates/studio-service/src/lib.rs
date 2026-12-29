@@ -27,7 +27,7 @@ use store::{Folder, lock};
 use studio_engine::catalog::Style;
 use studio_engine::maths::{Constant, FUNCTIONS, Formula, Mistake};
 use studio_engine::{Catalog, Track, avro, example, foreign};
-use studio_link::Place;
+use studio_link::{Place, session};
 use tracks::Tracks;
 #[cfg(feature = "ts")]
 pub use types::definitions;
@@ -499,7 +499,14 @@ impl Service {
             .converters
             .iter()
             .flat_map(|it| it.extensions.clone());
-        let own = ["ocf", "avro", library::ARCHIVE].map(String::from);
+        let own = [
+            "ocf",
+            "avro",
+            library::ARCHIVE,
+            session::EXTENSION,
+            session::EVENT,
+        ];
+        let own = own.map(String::from);
         Start {
             extensions: own.into_iter().chain(known).chain(converted).collect(),
             sessions: self

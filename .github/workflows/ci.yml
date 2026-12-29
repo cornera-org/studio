@@ -65,8 +65,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
-      SIMULATOR: 93409a540b16b6f90492d432d842a3481cde35b4
-      RELEASE: 0.1.0-rc.68
+      SIMULATOR: 7e5caa3edd66ed0ac32aabb7f0c5c4cd030339ae
+      RELEASE: 0.1.0-rc.83
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

@@ -91,7 +91,6 @@ export const es: Dictionary = {
     pair: "Vincular",
     pairHint: "Activa primero el modo de vinculación en el dispositivo.",
     code: "Compara con el dispositivo y confirma allí",
-    recording: "Grabando",
     stop: "Parar",
     upToDate: "Todo está copiado",
   },

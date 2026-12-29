@@ -3,7 +3,8 @@
 
 use super::pinned::{Pin, failure};
 use super::unhex;
-use crate::{Access, Error, Link, Place, Recording, RemoteFile, Result, hex, random};
+use crate::session::{self, Laps};
+use crate::{Access, Error, Link, Place, Recording, Result, hex, random};
 use reqwest::StatusCode;
 use reqwest::blocking::{Client as Http, RequestBuilder, Response};
 use reqwest::header::RANGE;
@@ -15,10 +16,11 @@ use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
-use std::path::{Component, Path};
+use std::path::Path;
 use std::time::Duration;
 
 pub const NAME: &str = "cornera-lan-1";
+const ARCHIVES: &str = "/sessions/v1/archives";
 /// Of a list, in one answer.
 const PAGE: usize = 50;
 /// How long the device waits for someone to confirm, and a bit.
@@ -153,79 +155,50 @@ impl Client {
 struct Session {
     id: u64,
     name: String,
-    recording: bool,
     distance_m: f64,
-    laps_ms: Vec<f64>,
-    lap_starts_ms: Vec<f64>,
+    #[serde(flatten)]
+    laps: Laps,
     lat: f64,
     lon: f64,
-}
-
-impl Session {
-    /// Older recordings lack where their first laps began.
-    fn laps(&self) -> Vec<(f64, f64)> {
-        let missing = self.laps_ms.len().saturating_sub(self.lap_starts_ms.len());
-        let laps = self.laps_ms[missing..].iter().zip(&self.lap_starts_ms);
-        laps.map(|(took, start)| (start / 1000.0, (start + took) / 1000.0))
-            .collect()
-    }
-}
-
-/// What the logger writes next to a recording once it is over.
-pub fn laps(summary: &Path) -> Vec<(f64, f64)> {
-    let read = || serde_json::from_slice::<Session>(&fs::read(summary).ok()?).ok();
-    read().unwrap_or_default().laps()
 }
 
 impl Link for Client {
     fn recordings(&self) -> Result<Vec<Recording>> {
         #[derive(Deserialize)]
         struct List {
-            sessions: Vec<Folder>,
+            sessions: Vec<Archive>,
         }
         #[derive(Deserialize)]
-        struct Folder {
+        struct Archive {
             id: u64,
             created: f64,
-            files: Vec<Entry>,
-        }
-        #[derive(Deserialize)]
-        struct Entry {
-            path: String,
             size: u64,
+            #[serde(rename = "ref")]
+            remote: String,
         }
-        let answer = send(self.get("/sessions/v1/files"))?;
-        let folders = match answer.status() {
+        let answer = send(self.get(ARCHIVES))?;
+        let archives = match answer.status() {
             StatusCode::OK => read::<List>(answer)?.sessions,
             StatusCode::UNAUTHORIZED => return Err(Error::NotAllowed),
             _ => return Err(Error::Protocol),
         };
         let mut sessions = self.sessions()?;
-        // Every start of the device makes a session, also when nothing gets recorded.
-        let filled = folders
-            .into_iter()
-            .filter(|it| it.files.iter().any(|file| is_data(&file.path)));
-        let recordings = filled.map(|folder| {
-            let about = sessions.remove(&folder.id).unwrap_or_default();
-            let inside = format!("{}/", folder.id);
-            let files = folder.files.into_iter().filter_map(|it| {
-                let path = it.path.strip_prefix(&inside)?;
-                stays_inside(path).then(|| RemoteFile {
-                    path: path.to_owned(),
-                    remote: it.path.clone(),
-                    grows: is_data(path),
-                    size: it.size,
-                })
-            });
+        let good = |it: &Archive| {
+            let name = |it: u8| it.is_ascii_alphanumeric() || it == b'-';
+            // Every start of the device makes a session, also when nothing gets recorded.
+            it.size > session::EMPTY && !it.remote.is_empty() && it.remote.bytes().all(name)
+        };
+        let recordings = archives.into_iter().filter(good).map(|it| {
+            let about = sessions.remove(&it.id).unwrap_or_default();
             Recording {
-                created: folder.created,
-                active: about.recording,
-                laps: about.laps(),
+                id: it.id.to_string(),
+                created: it.created,
+                laps: about.laps.times(),
                 place: (about.lat != 0.0 || about.lon != 0.0).then_some([about.lat, about.lon]),
                 distance: about.distance_m,
-                files: files.collect(),
                 name: about.name,
-                id: folder.id.to_string(),
+                size: it.size,
+                remote: it.remote,
             }
         });
         Ok(recordings.collect())
@@ -233,17 +206,18 @@ impl Link for Client {
 
     fn fetch(
         &self,
-        file: &RemoteFile,
+        recording: &Recording,
         to: &Path,
         progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
     ) -> Result<()> {
-        let missing = file.missing(to);
-        if missing == 0 && file.grows {
+        let mut have = fs::metadata(to).map_or(0, |it| it.len());
+        if have == recording.size {
             return Ok(());
         }
-        // The others change in place, also without another size.
-        let have = if file.grows { file.size - missing } else { 0 };
-        let request = self.get(&format!("/sessions/v1/files/{}", file.remote));
+        if have > recording.size {
+            have = 0;
+        }
+        let request = self.get(&format!("{ARCHIVES}/{}", recording.remote));
         let request = if have > 0 {
             request.header(RANGE, format!("bytes={have}-"))
         } else {
@@ -251,7 +225,7 @@ impl Link for Client {
         };
         let mut answer = send(request)?;
         let target = match answer.status() {
-            StatusCode::PARTIAL_CONTENT => OpenOptions::new().append(true).open(to)?,
+            StatusCode::PARTIAL_CONTENT if have > 0 => OpenOptions::new().append(true).open(to)?,
             StatusCode::OK => {
                 if let Some(folder) = to.parent() {
                     fs::create_dir_all(folder)?;
@@ -259,20 +233,17 @@ impl Link for Client {
                 File::create(to)?
             }
             StatusCode::UNAUTHORIZED => return Err(Error::NotAllowed),
+            // Deleted, or something of it changed.
+            StatusCode::NOT_FOUND => return Err(Error::NotThere),
             _ => return Err(Error::Protocol),
         };
-        copy(&mut answer, target, progress)
+        copy(&mut answer, target, progress)?;
+        if fs::metadata(to)?.len() == recording.size {
+            Ok(())
+        } else {
+            Err(Error::Unreachable)
+        }
     }
-}
-
-pub fn is_data(path: &str) -> bool {
-    Path::new(path).extension().is_some_and(|it| it == "ocf")
-}
-
-/// A device must not write anywhere else on this computer.
-fn stays_inside(path: &str) -> bool {
-    let normal = |it| matches!(it, Component::Normal(_));
-    !path.is_empty() && !path.contains('\\') && Path::new(path).components().all(normal)
 }
 
 fn copy(
@@ -303,23 +274,5 @@ mod tests {
         // Worked out on its own, from the description in lan/pairing.go.
         let certificate = Sha256::digest(b"certificate");
         assert_eq!(code(&certificate, &[2; 32], &[3; 32]), "416395");
-    }
-
-    #[test]
-    fn paths_stay_inside() {
-        assert!(stays_inside("1/0.ocf") && stays_inside("summary.json"));
-        for path in ["", "../x", "1/../../x", "/etc/x", "..\\x"] {
-            assert!(!stays_inside(path), "{path}");
-        }
-    }
-
-    #[test]
-    fn laps_without_a_beginning_are_left_out() {
-        let session = Session {
-            laps_ms: vec![1000.0, 2000.0, 3000.0],
-            lap_starts_ms: vec![1000.0, 3000.0],
-            ..Session::default()
-        };
-        assert_eq!(session.laps(), [(1.0, 3.0), (3.0, 6.0)]);
     }
 }

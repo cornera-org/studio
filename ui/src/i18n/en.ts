@@ -89,7 +89,6 @@ export const en = {
     pair: "Pair",
     pairHint: "Turn on pairing mode on the device first.",
     code: "Compare with the device, and confirm there",
-    recording: "Recording",
     stop: "Stop",
     upToDate: "Everything is copied",
   },

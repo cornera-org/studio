@@ -5,16 +5,17 @@ track map, corner by corner comparison and calculated channels. For Linux,
 Windows and macOS, with a mouse or a touch screen, and as a web page:
 **[studio.cornera.net](https://studio.cornera.net)**.
 
-- Reads the recordings of Cornera's loggers as they are, over the network or
-  from a folder, and also AiM's XRK and XRZ files, Alfano exports (zip and
-  CSV), CSV (such as from RaceStudio, with its laps), GPX and VBO.
+- Reads the recordings of Cornera's loggers as they are, over the network, from
+  a USB stick or as files (`.mses` for a session, `.mevt` for an event), and also
+  AiM's XRK and XRZ files, Alfano exports (zip and CSV), CSV (such as from
+  RaceStudio, with its laps), GPX and VBO.
 - Replays of Assetto Corsa lie on the real track, next to real laps. They are
   marked, and never count as the best. A track of a mod is found by its shape,
   once you drove the real one.
-- Copies a ride while the logger still records it, and then only what is new. Or
-  loggers send their rides here by themselves: turn on *Automatic copy* in the
-  library, and scan the code with the logger's phone app. The computer's firewall
-  has to let port 8445 in.
+- Copies rides from a logger once they are over. Or loggers send them here by
+  themselves: turn on *Automatic copy* in the library, and scan the code with the
+  logger's phone app. The computer's firewall has to let port 8445 in. Copying
+  from a Mako needs its version 0.1.0-rc.77 or later.
 - In English, French, German, Italian and Spanish.
 - Nothing about a logger is built in. What its channels are called, which units
   they have and how to find it on the network is data: see

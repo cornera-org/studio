@@ -6,6 +6,7 @@
 /// Web pages only have a small part of it.
 #[cfg_attr(target_family = "wasm", path = "browser.rs")]
 mod network;
+pub mod session;
 
 pub use network::{Finder, Identity, Receiver, open, pair, web};
 
@@ -30,6 +31,7 @@ pub struct Access {
     pub token: String,
 }
 
+/// One that is over.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
     /// Of all that this device ever made.
@@ -37,38 +39,17 @@ pub struct Recording {
     /// Unix time in seconds.
     pub created: f64,
     pub name: String,
-    /// Still growing.
-    pub active: bool,
     /// Start and end, in seconds since it began.
     pub laps: Vec<(f64, f64)>,
     /// Latitude and longitude.
     pub place: Option<[f64; 2]>,
     /// In metres.
     pub distance: f64,
-    pub files: Vec<RemoteFile>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RemoteFile {
-    /// Inside of the recording.
-    pub path: String,
-    /// What the device calls it.
-    remote: String,
-    /// Only gets longer, as recordings do. The few other files are small, and
-    /// change.
-    pub grows: bool,
+    /// Of its archive, see [`session`].
     pub size: u64,
-}
-
-impl RemoteFile {
-    /// How much is still to come, if a part of it is here already.
-    pub fn missing(&self, here: &Path) -> u64 {
-        match std::fs::metadata(here).map(|it| it.len()) {
-            Ok(length) if self.grows && length <= self.size => self.size - length,
-            Ok(length) if length == self.size => 0,
-            _ => self.size,
-        }
-    }
+    /// What the device calls the archive, good for a file name. Another content
+    /// has another one.
+    pub remote: String,
 }
 
 /// A recording that is on this computer now, or a new part of it.
@@ -135,11 +116,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub trait Link: Send + Sync {
     fn recordings(&self) -> Result<Vec<Recording>>;
 
-    /// Copies a file, or the part of it that is still missing, and tells how
-    /// many bytes came.
+    /// Copies its archive, or the part of it that is still missing, and tells
+    /// how many bytes came.
     fn fetch(
         &self,
-        file: &RemoteFile,
+        recording: &Recording,
         to: &Path,
         progress: &mut dyn FnMut(u64) -> ControlFlow<()>,
     ) -> Result<()>;

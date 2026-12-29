@@ -652,6 +652,74 @@ fn imports_the_archives_in_a_folder() {
     assert_eq!(nothing["failed"][0][0], "more", "{nothing}");
 }
 
+/// A session of a logger as one file, made by a program that everybody has.
+fn session_file(folder: &std::path::Path, to: &std::path::Path, name: &str, created: f64) {
+    let _ = std::fs::remove_dir_all(folder);
+    let about = json!({ "Name": name, "Created": created }).to_string();
+    std::fs::create_dir_all(folder).unwrap();
+    std::fs::write(folder.join("properties.json"), about).unwrap();
+    std::fs::write(folder.join("summary.json"), r#"{"laps_ms":[]}"#).unwrap();
+    let mut files = vec!["properties.json".to_owned(), "summary.json".to_owned()];
+    for (index, stream) in studio_engine::example::session(created).iter().enumerate() {
+        std::fs::create_dir(folder.join(index.to_string())).unwrap();
+        let file = format!("{index}/0.ocf");
+        std::fs::write(folder.join(&file), studio_engine::avro::write(stream)).unwrap();
+        files.push(file);
+    }
+    let mut tar = std::process::Command::new("tar");
+    tar.args(["--format=ustar", "-b2", "-cf"]).arg(to);
+    let done = tar.arg("-C").arg(folder).args(files).status().unwrap();
+    assert!(done.success());
+}
+
+#[test]
+fn imports_sessions_and_events_of_a_logger() {
+    let studio = Studio::new();
+    let stick = studio.path.join("Mako-1/2026-12-24 Winter test");
+    std::fs::create_dir_all(&stick).unwrap();
+    let names = ["2026-12-24 10-00-00 S1.mses", "2026-12-24 11-00-00 S2.mses"];
+    let start = 1_700_000_000.0;
+    for (file, name, created) in [
+        (names[0], "2026-12-24 10:00", start),
+        (names[1], "New tyres", start + 3600.0),
+    ] {
+        session_file(&studio.path.join("work"), &stick.join(file), name, created);
+    }
+    let gone = "2026-12-24 12-00-00 S3.mses";
+    let event = json!({
+        "id": "1", "name": "Winter test", "type": "track_day",
+        // An event is not in itself.
+        "sessions": [names[0], names[1], gone, "a.mevt", "../x.mses"],
+    });
+    std::fs::write(stick.join("a.mevt"), event.to_string()).unwrap();
+
+    // The whole stick, where each comes once.
+    let import = |path: &std::path::Path| studio.json(&json!({ "do": "import", "paths": [path] }));
+    let imported = import(&studio.path.join("Mako-1"));
+    let added = imported["added"].as_array().unwrap();
+    assert_eq!(added.len(), 2, "{imported}");
+    assert_eq!(imported["failed"], json!([]), "{imported}");
+    let sessions = [0, 1].map(|it| studio.session(added[it].as_str().unwrap()));
+    // Only one that nobody named gets the name of the event.
+    assert_eq!(sessions[0]["name"], "Winter test");
+    assert_eq!(sessions[1]["name"], "New tyres");
+    assert_eq!(sessions[0]["created"], json!(start));
+    assert_eq!(sessions[0]["laps"].as_array().unwrap().len(), 8);
+
+    // The event by itself, with one that is not there.
+    let again = import(&stick.join("a.mevt"));
+    assert_eq!(again["known"].as_array().unwrap().len(), 2, "{again}");
+    assert_eq!(again["failed"].as_array().unwrap().len(), 1, "{again}");
+    assert_eq!(again["failed"][0][0], gone);
+    // One session, and one that is cut off.
+    let one = stick.join(names[1]);
+    assert_eq!(import(&one)["known"].as_array().unwrap().len(), 1);
+    let bytes = std::fs::read(&one).unwrap();
+    std::fs::write(&one, &bytes[..bytes.len() / 2]).unwrap();
+    let cut = import(&one);
+    assert_eq!(cut["failed"][0][0], names[1], "{cut}");
+}
+
 #[test]
 fn imports_an_alfano_archive() {
     use std::io::Write;

@@ -9,9 +9,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::ops::ControlFlow;
 use std::sync::Arc;
-use studio_link::{Access, Error, Place, open, pair};
+use studio_link::{Access, Error, Place, Recording, open, pair};
 
-const DATA: &[u8] = b"0123456789";
+const SIZE: usize = 10_000;
+
+fn data() -> Vec<u8> {
+    (0..SIZE).map(|it| it as u8).collect()
+}
 
 struct Request {
     path: String,
@@ -20,7 +24,7 @@ struct Request {
     body: Value,
 }
 
-/// The same shapes as those of a Mako with 0.1.0-rc.66.
+/// The same shapes as those of a Mako with 0.1.0-rc.83.
 fn answer(request: &Request) -> (u16, Vec<u8>) {
     let json = |value: Value| (200, value.to_string().into_bytes());
     let public = request.path.starts_with("/lan/v1/pair");
@@ -45,22 +49,15 @@ fn answer(request: &Request) -> (u16, Vec<u8>) {
                 "laps_ms": [], "lap_starts_ms": [], "lat": 0, "lon": 0,
             },
         ], "total": 2 } })),
-        "/sessions/v1/files" => json(json!({ "sessions": [
-            { "id": 3, "created": 1000, "files": [
-                { "path": "3/1/0.ocf", "size": DATA.len() },
-                { "path": "3/properties.json", "size": 2 },
-                { "path": "3/../../evil", "size": 1 },
-            ] },
-            { "id": 2, "created": 900, "files": [{ "path": "2/properties.json", "size": 133 }] },
+        "/sessions/v1/archives" => json(json!({ "sessions": [
+            { "id": 3, "created": 1000, "file": "3.mses", "size": SIZE, "ref": "3-ab" },
+            { "id": 2, "created": 900, "file": "2.mses", "size": 2048, "ref": "2-ab" },
+            { "id": 1, "created": 800, "file": "1.mses", "size": SIZE, "ref": "../evil" },
         ] })),
-        "/sessions/v1/files/3/1/0.ocf" => match request.from {
-            Some(from) if from >= DATA.len() => (416, Vec::new()),
-            Some(from) => (206, DATA[from..].to_vec()),
-            None => (200, DATA.to_vec()),
-        },
-        "/sessions/v1/files/3/properties.json" => match request.from {
-            Some(_) => (416, Vec::new()),
-            None => (200, b"{}".to_vec()),
+        "/sessions/v1/archives/3-ab" => match request.from {
+            Some(from) if from >= SIZE => (416, Vec::new()),
+            Some(from) => (206, data()[from..].to_vec()),
+            None => (200, data()),
         },
         _ => (404, Vec::new()),
     }
@@ -149,7 +146,11 @@ fn pairs_and_copies() {
 
     let link = open(&place, &access).unwrap();
     let recordings = link.recordings().unwrap();
-    assert_eq!(recordings.len(), 1, "the one without data is left out");
+    assert_eq!(
+        recordings.len(),
+        1,
+        "without the empty one, and the one with a strange name"
+    );
     let recording = &recordings[0];
     assert_eq!(
         (recording.id.as_str(), recording.name.as_str()),
@@ -157,44 +158,35 @@ fn pairs_and_copies() {
     );
     assert_eq!(recording.created, 1000.0);
     assert_eq!(recording.laps, [(5.0, 35.0)]);
-    assert_eq!(
-        recording.files.len(),
-        2,
-        "the path to elsewhere is left out"
-    );
-    assert_eq!(recording.files[0].path, "1/0.ocf");
 
     // Stopped in the middle, it goes on from there.
     let folder = std::env::temp_dir().join(format!("studio-link-{}", std::process::id()));
-    let file = folder.join("1/0.ocf");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, &DATA[..4]).unwrap();
+    let file = folder.join("3-ab.part");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&file, &data()[..4000]).unwrap();
     let mut came = 0;
     let mut count = |bytes| {
         came += bytes;
         ControlFlow::Continue(())
     };
-    let remote = &recording.files[0];
-    assert_eq!(remote.missing(&file), 6);
-    link.fetch(remote, &file, &mut count).unwrap();
-    assert_eq!(remote.missing(&file), 0);
-    link.fetch(remote, &file, &mut count).unwrap();
-    assert_eq!(came, 6);
-    assert_eq!(std::fs::read(&file).unwrap(), DATA);
+    link.fetch(recording, &file, &mut count).unwrap();
+    link.fetch(recording, &file, &mut count).unwrap();
+    assert_eq!(came, 6000);
+    assert_eq!(std::fs::read(&file).unwrap(), data());
     // Something else has its place, so it comes again as a whole.
-    std::fs::write(&file, b"longer than the recording").unwrap();
-    assert_eq!(remote.missing(&file), remote.size);
-    link.fetch(remote, &file, &mut |_| ControlFlow::Continue(()))
+    std::fs::write(&file, [1; SIZE + 1]).unwrap();
+    link.fetch(recording, &file, &mut |_| ControlFlow::Continue(()))
         .unwrap();
-    assert_eq!(std::fs::read(&file).unwrap(), DATA);
-    // It may have changed without another size, so it always comes again.
-    let (remote, file) = (&recording.files[1], folder.join("properties.json"));
-    for before in ["", "[]"] {
-        std::fs::write(&file, before).unwrap();
-        link.fetch(remote, &file, &mut |_| ControlFlow::Continue(()))
-            .unwrap();
-        assert_eq!(std::fs::read(&file).unwrap(), b"{}");
-    }
+    assert_eq!(std::fs::read(&file).unwrap(), data());
+    // It changed since the list.
+    let changed = Recording {
+        remote: "3-cd".into(),
+        ..recording.clone()
+    };
+    let error = link.fetch(&changed, &folder.join("new"), &mut |_| {
+        ControlFlow::Continue(())
+    });
+    assert!(matches!(error, Err(Error::NotThere)), "{error:?}");
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
