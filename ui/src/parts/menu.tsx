@@ -132,6 +132,14 @@ export function Dialog({
     }
     return () => before?.focus();
   }, []);
+  // The page has the focus when what had it is gone, like a button that was pressed.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && event.target === document.body) onClose();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
   return (
     <div
       className="shade"
