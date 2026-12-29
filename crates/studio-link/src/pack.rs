@@ -1,11 +1,14 @@
 //! Files on their way from a Cornera logger (`internal/pack` in mako-hub):
-//! Zstandard around pieces of the file, with a checksum at the end. This only
-//! knows the plain pieces, and never asks for others.
+//! Zstandard around pieces of the file, with a checksum at the end.
 
+mod columns;
+
+use columns::Header;
 use std::io::Read;
 
 const MAGIC: &[u8] = b"MAKO\x01";
 const PLAIN: u8 = 0;
+const COLUMNS: u8 = 1;
 const END: u8 = 2;
 /// The largest file. Loggers start a new one long before.
 pub const LIMIT: usize = 64 << 20;
@@ -23,18 +26,22 @@ pub fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
         .read_to_end(&mut content)
         .ok()
         .filter(|it| *it < most)?;
-    let mut rest = content.strip_prefix(MAGIC)?;
+    let mut rest = Reader(content.strip_prefix(MAGIC)?);
     let mut file = Vec::new();
+    let mut header = None;
     loop {
-        let (kind, after) = rest.split_first()?;
-        match *kind {
+        match rest.take(1)?[0] {
             PLAIN => {
-                let (length, after) = number(after)?;
-                let (piece, after) = after.split_at_checked(length)?;
-                file.extend_from_slice(piece);
-                rest = after;
+                let length = usize::try_from(rest.number()?).ok()?;
+                file.extend_from_slice(rest.take(length)?);
             }
-            END => return (after == checksum(&file).to_be_bytes()).then_some(file),
+            COLUMNS => {
+                if header.is_none() {
+                    header = Header::read(&file);
+                }
+                header.as_ref()?.rebuild(&mut rest, &mut file)?;
+            }
+            END => return (rest.0 == checksum(&file).to_be_bytes()).then_some(file),
             _ => return None,
         }
         if file.len() > LIMIT {
@@ -43,16 +50,33 @@ pub fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// Seven bits in each byte, the last ones first.
-fn number(bytes: &[u8]) -> Option<(usize, &[u8])> {
-    let mut value = 0;
-    for (index, byte) in bytes.iter().enumerate().take(5) {
-        value |= usize::from(byte & 0x7f) << (7 * index);
-        if *byte < 0x80 {
-            return Some((value, &bytes[index + 1..]));
-        }
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, length: usize) -> Option<&'a [u8]> {
+        let (piece, rest) = self.0.split_at_checked(length)?;
+        self.0 = rest;
+        Some(piece)
     }
-    None
+
+    /// Seven bits in each byte, the last ones first.
+    fn number(&mut self) -> Option<u64> {
+        let mut value = 0;
+        for shift in (0..64).step_by(7) {
+            let byte = self.take(1)?[0];
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    /// 0, -1, 1, -2, … are 0, 1, 2, 3, …
+    fn signed(&mut self) -> Option<i64> {
+        let value = self.number()?;
+        Some((value >> 1) as i64 ^ -((value & 1) as i64))
+    }
 }
 
 /// CRC-64 of ECMA-182.
@@ -89,12 +113,23 @@ mod tests {
 
     #[test]
     fn unpacks_what_a_logger_packed() {
-        let packed = crate::network::unhex(PACKED).unwrap();
+        let packed = crate::unhex(PACKED).unwrap();
         assert_eq!(unpack(&packed).as_deref(), Some(&b"a recording"[..]));
         for end in 0..packed.len() {
             assert_eq!(unpack(&packed[..end]), None, "{end}");
         }
         assert_eq!(unpack(b"something else"), None);
+    }
+
+    /// Packed by mako-hub, from invented values.
+    #[test]
+    fn makes_a_recording_again_from_its_columns() {
+        let packed = include_bytes!("../tests/files/columns.pack");
+        let recording = include_bytes!("../tests/files/columns.ocf");
+        assert!(unpack(packed).as_deref() == Some(&recording[..]));
+        for end in (0..packed.len()).step_by(997) {
+            assert_eq!(unpack(&packed[..end]), None, "{end}");
+        }
     }
 
     #[test]

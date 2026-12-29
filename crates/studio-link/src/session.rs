@@ -27,7 +27,7 @@ pub struct About {
     pub laps: Vec<(f64, f64)>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct Laps {
     laps_ms: Vec<f64>,
@@ -108,6 +108,11 @@ pub fn event_of(archive: &Path) -> Option<String> {
 
 pub fn is_data(path: &str) -> bool {
     Path::new(path).extension().is_some_and(|it| it == "ocf")
+}
+
+/// The small files next to the recordings.
+pub fn is_about(path: &str) -> bool {
+    path == PROPERTIES || path == SUMMARY
 }
 
 /// Nobody may write anywhere else on this computer.

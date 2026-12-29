@@ -2,7 +2,7 @@
 
 export type JsonValue = unknown;
 
-export type Request = { "do": "start" } | { "do": "save_session", id: string, name: string, notes: string, vehicle: string | null, } | { "do": "delete_sessions", ids: Array<string>, } | { "do": "import", paths: Array<string>, } | { "do": "add_car", id: string, car: number, } | { "do": "add_example" } | { "do": "export_csv", id: string, lap: number, channels: Array<[string, string]>, path: string, } | { "do": "export_sessions", ids: Array<string>, path: string, } | { "do": "open", id: string, } | { "do": "series", id: string, part: Part, channels: Array<string>, } | { "do": "stats", id: string, parts: Array<Part>, channels: Array<string>, condition: string | null, } | { "do": "corners", id: string, lap: number, other: string, reference: number, } | { "do": "save_maths", formulas: Array<Formula>, } | { "do": "check_formula", id: string, name: string, text: string, } | { "do": "save_track", track: Track, } | { "do": "move_finish", id: string, metres: number, } | { "do": "delete_track", id: string, } | { "do": "save_vehicle", vehicle: Vehicle, } | { "do": "delete_vehicle", id: string, } | { "do": "save_workbook", id: string, workbook: JsonValue, } | { "do": "delete_workbook", id: string, } | { "do": "save_settings", settings: JsonValue, } | { "do": "newer_version" } | { "do": "save_style", id: string, style: Style, } | { "do": "find_imagery", lat: number, lon: number, } | { "do": "image", source: string, square: Square, } | { "do": "save_key", source: string, key: string, } | { "do": "watch_devices", on: boolean, } | { "do": "pair_device", name: string, address: string, protocol: string, } | { "do": "forget_device", name: string, } | { "do": "list_recordings", name: string, } | { "do": "copy_recordings", name: string, ids: Array<string>, } | { "do": "stop_copy" } | { "do": "receive", on: boolean, };
+export type Request = { "do": "start" } | { "do": "save_session", id: string, name: string, notes: string, vehicle: string | null, } | { "do": "delete_sessions", ids: Array<string>, } | { "do": "import", paths: Array<string>, } | { "do": "add_car", id: string, car: number, } | { "do": "add_example" } | { "do": "export_csv", id: string, lap: number, channels: Array<[string, string]>, path: string, } | { "do": "export_sessions", ids: Array<string>, path: string, } | { "do": "open", id: string, } | { "do": "series", id: string, part: Part, channels: Array<string>, } | { "do": "stats", id: string, parts: Array<Part>, channels: Array<string>, condition: string | null, } | { "do": "corners", id: string, lap: number, other: string, reference: number, } | { "do": "save_maths", formulas: Array<Formula>, } | { "do": "check_formula", id: string, name: string, text: string, } | { "do": "save_track", track: Track, } | { "do": "move_finish", id: string, metres: number, } | { "do": "delete_track", id: string, } | { "do": "save_vehicle", vehicle: Vehicle, } | { "do": "delete_vehicle", id: string, } | { "do": "save_workbook", id: string, workbook: JsonValue, } | { "do": "delete_workbook", id: string, } | { "do": "save_settings", settings: JsonValue, } | { "do": "newer_version" } | { "do": "save_style", id: string, style: Style, } | { "do": "find_imagery", lat: number, lon: number, } | { "do": "image", source: string, square: Square, } | { "do": "save_key", source: string, key: string, } | { "do": "watch_devices", on: boolean, } | { "do": "pair_device", name: string, address: string, protocol: string, } | { "do": "forget_device", name: string, } | { "do": "list_recordings", name: string, } | { "do": "copy_recordings", name: string, ids: Array<string>, } | { "do": "stop_copy" } | { "do": "cloud_sign_in" } | { "do": "cloud_account" } | { "do": "cloud_sign_out" } | { "do": "cloud_recordings", scope: "mine" | "shared" | "public", text: string, from: string | null, } | { "do": "cloud_follow", link: string, } | { "do": "cloud_copy", id: string, } | { "do": "receive", on: boolean, };
 
 export type Event = { "is": "sessions", sessions: Array<SessionInfo>, } | { "is": "tracks", tracks: Array<Track>, } | { "is": "devices", devices: Array<DeviceInfo>, } | { "is": "code", name: string, code: string, } | { "is": "progress", name: string, progress: Progress, } | { "is": "receiver", receiver: ReceiverInfo, };
 
@@ -17,6 +17,10 @@ functions: Array<[string, string]>, catalog: Catalog, settings: JsonValue, devic
  * Nothing if no device can send anything.
  */
 receiver: ReceiverInfo | null,
+/**
+ * Nothing if the catalog has none.
+ */
+cloud: CloudInfo | null,
 /**
  * Endings of the files that can be imported.
  */
@@ -105,6 +109,46 @@ missing: number,
 copied: string | null, };
 
 export type Progress = { done: number, total: number, };
+
+export type CloudInfo = { title: string,
+/**
+ * Whose recordings these are, if this computer is signed in.
+ */
+account: string | null, };
+
+export type CloudRecording = { id: string,
+/**
+ * Of the owner. Nothing for one's own.
+ */
+by: string | null, name: string,
+/**
+ * Unix time in seconds.
+ */
+created: number, track: string | null, vehicle: string | null,
+/**
+ * In seconds.
+ */
+best: number | null, laps: number,
+/**
+ * In metres.
+ */
+distance: number,
+/**
+ * The logger still sends it.
+ */
+coming: boolean,
+/**
+ * The session in the library, if it is there.
+ */
+copied: string | null, };
+
+export type CloudPage = { recordings: Array<CloudRecording>,
+/**
+ * Where the next page begins.
+ */
+next: string | null, };
+
+export type CloudCopy = { done: number, total: number, session: string | null, };
 
 export type ReceiverInfo = { on: boolean,
 /**
@@ -261,12 +305,14 @@ channels: { [key in string]: Style },
 /**
  * What recordings call them: "stream.field", or "*.field" for any stream.
  */
-fields: { [key in string]: Field }, devices: Array<Device>, receiver: Receiver | null, converters: Array<Converter>, imagery: Array<Imagery>,
+fields: { [key in string]: Field }, devices: Array<Device>, receiver: Receiver | null, cloud: Cloud | null, converters: Array<Converter>, imagery: Array<Imagery>,
 /**
  * Where the tracks of games are on earth: "format.track", or
  * "format.track/layout" for a layout that is somewhere else.
  */
 worlds: { [key in string]: World }, };
+
+export type Cloud = { title: string, address: string, protocol: string, };
 
 export type Style = {
 /**

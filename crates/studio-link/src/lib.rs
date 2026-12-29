@@ -3,9 +3,11 @@
 //! how to talk to them, by the name of a protocol. Images for maps come through
 //! here, too.
 
+pub mod cloud;
 /// Web pages only have a small part of it.
 #[cfg_attr(target_family = "wasm", path = "browser.rs")]
 mod network;
+mod pack;
 pub mod session;
 
 pub use network::{Finder, Identity, Receiver, open, pair, web};
@@ -112,6 +114,22 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Something to ask a server for.
+#[derive(Debug, Serialize)]
+pub struct Ask {
+    pub method: &'static str,
+    pub address: String,
+    /// A secret of this computer, for this server alone.
+    pub token: Option<String>,
+    pub body: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct Answer {
+    pub status: u16,
+    pub bytes: Vec<u8>,
+}
+
 /// A way to talk to a device that already let this computer in.
 pub trait Link: Send + Sync {
     fn recordings(&self) -> Result<Vec<Recording>>;
@@ -139,4 +157,11 @@ fn random<const SIZE: usize>() -> [u8; SIZE] {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|it| format!("{it:02x}")).collect()
+}
+
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    let digit = |it: u8| char::from(it).to_digit(16).map(|it| it as u8);
+    let pair = |it: &[u8]| Some(digit(it[0])? << 4 | digit(*it.get(1)?)?);
+    text.as_bytes().chunks(2).map(pair).collect()
 }

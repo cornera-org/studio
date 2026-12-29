@@ -102,6 +102,12 @@ the network (mDNS), its port, and the protocol. `cornera-upload-1` is the only o
 so far: HTTPS with a certificate and a key that the logger learns from a code. The
 last one counts, so this is how to use another port.
 
+## cloud
+
+Where people keep recordings on a server, and share them: its `title`, its
+`address`, and the protocol. `cornera-cloud-1` is the only one so far. The computer
+shows a code that its owner types into a phone app, so no password comes here.
+
 ## converters
 
 Programs that turn a closed format into one that the app reads. The original is

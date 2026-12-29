@@ -2,8 +2,8 @@
 //! mako-hub): HTTPS with a certificate of the device's own, and a token.
 
 use super::pinned::{Pin, failure};
-use super::unhex;
 use crate::session::{self, Laps};
+use crate::unhex;
 use crate::{Access, Error, Link, Place, Recording, Result, hex, random};
 use reqwest::StatusCode;
 use reqwest::blocking::{Client as Http, RequestBuilder, Response};

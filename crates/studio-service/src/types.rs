@@ -1,7 +1,7 @@
 //! The types that the window sees, for TypeScript.
 
 use crate::{
-    Error, Event, Request, SessionInfo, Start, Vehicle, devices, imagery, library, opened,
+    Error, Event, Request, SessionInfo, Start, Vehicle, cloud, devices, imagery, library, opened,
     receiving, updates,
 };
 use studio_engine::{Lap, World, catalog, corners, grid, maths, stats, track};
@@ -28,6 +28,10 @@ pub fn definitions() -> String {
         devices::DeviceInfo,
         devices::RemoteInfo,
         devices::Progress,
+        cloud::CloudInfo,
+        cloud::CloudRecording,
+        cloud::CloudPage,
+        cloud::CloudCopy,
         receiving::ReceiverInfo,
         updates::Release,
         opened::Part,
@@ -46,6 +50,7 @@ pub fn definitions() -> String {
         maths::Mistake,
         maths::Problem,
         catalog::Catalog,
+        catalog::Cloud,
         catalog::Style,
         catalog::Field,
         catalog::Device,

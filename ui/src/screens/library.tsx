@@ -23,6 +23,7 @@ import {
   useText,
 } from "../state/studio.ts";
 import { useLook } from "../tiles/hooks.ts";
+import { CloudCard } from "./cloud.tsx";
 import { clockText, dayText, trackName } from "./names.ts";
 import { ReceiverCard } from "./receiver.tsx";
 
@@ -539,6 +540,7 @@ function Sources() {
   return (
     <aside className="panel">
       {!inBrowser && <Devices />}
+      <CloudCard />
       <span className="label">{words.library.import}</span>
       <div className="dropzone">
         <span>{words.library.drop}</span>

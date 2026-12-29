@@ -5,6 +5,7 @@ import { ask, listen, reasonOf } from "../service/client.ts";
 import type {
   Catalog,
   ChannelInfo,
+  CloudInfo,
   DeviceInfo,
   Formula,
   Progress,
@@ -46,6 +47,8 @@ export interface Studio {
   devices: DeviceInfo[];
   /** How devices send recordings here. Nothing if none can. */
   receiver: ReceiverInfo | null;
+  /** Where people keep recordings on a server. Nothing if the catalog has none. */
+  cloud: CloudInfo | null;
   /** A newer version of this program. */
   newer: Release | null;
   code: { name: string; code: string } | null;
@@ -87,6 +90,7 @@ const NO_CATALOG: Catalog = {
   fields: {},
   devices: [],
   receiver: null,
+  cloud: null,
   converters: [],
   imagery: [],
   worlds: {},
@@ -110,6 +114,7 @@ export const useStudio = create<Studio>(() => ({
   catalog: NO_CATALOG,
   devices: [],
   receiver: null,
+  cloud: null,
   newer: null,
   code: null,
   progress: null,
@@ -258,6 +263,7 @@ export async function start() {
     keys: begun.keys,
     devices: begun.devices,
     receiver: begun.receiver,
+    cloud: begun.cloud,
     extensions: begun.extensions,
     folder: begun.folder,
     workbooks,

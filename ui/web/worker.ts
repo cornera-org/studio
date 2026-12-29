@@ -130,11 +130,37 @@ async function begin(address: string) {
   };
 }
 
+const ASK = "ask/";
+
+/** Does what `Ask` in studio-link says. Its answer begins with the status. */
+async function askServer(hex: string): Promise<Uint8Array<ArrayBuffer>> {
+  const bytes = (hex.match(/../g) ?? []).map((it) => Number.parseInt(it, 16));
+  const ask = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
+  const headers = new Headers();
+  if (ask.token) headers.set("Authorization", `Bearer ${ask.token}`);
+  if (ask.body) headers.set("Content-Type", "application/json");
+  const answer = await fetch(ask.address, {
+    method: ask.method,
+    headers,
+    body: ask.body,
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(60_000),
+  });
+  const content = new Uint8Array(await answer.arrayBuffer());
+  const whole = new Uint8Array(2 + content.length);
+  new DataView(whole.buffer).setUint16(0, answer.status);
+  whole.set(content, 2);
+  return whole;
+}
+
 /** What a server answers, or why there is nothing. */
 async function get(
   address: string,
 ): Promise<Uint8Array<ArrayBuffer> | "notThere" | "access" | "io"> {
   try {
+    if (address.startsWith(ASK)) return await askServer(address.slice(ASK.length));
     const answer = await fetch(address, { credentials: "omit", referrerPolicy: "no-referrer" });
     if (answer.status === 401 || answer.status === 403) return "access";
     if (answer.status === 429 || answer.status >= 500) return "io";

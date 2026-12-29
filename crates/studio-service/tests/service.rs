@@ -575,6 +575,216 @@ fn devices_send_their_recordings() {
     assert!(http.get(&root).send().is_err(), "it still answers");
 }
 
+/// A stand-in for a server with recordings: one's own, and one of Anna. Counts
+/// how many packages it gave, and has what it was asked.
+fn cloud_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.server_addr().to_ip().unwrap());
+    let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let (heard, root) = (Arc::clone(&asked), address.clone());
+    std::thread::spawn(move || {
+        let files: Vec<(String, Vec<u8>)> = studio_engine::example::session(1_700_000_000.0)
+            .iter()
+            .enumerate()
+            .flat_map(|(index, it)| {
+                // More than come at once.
+                let file = studio_engine::avro::write(it);
+                (0..3).map(move |part| (format!("{index}/{part}.ocf"), file.clone()))
+            })
+            .chain([("properties.json".into(), b"{}".to_vec())])
+            .collect();
+        let card = |own: bool| {
+            let mut card = json!({
+                "id": if own { "a1" } else { "b2" }, "mine": own, "by": if own { "Me" } else { "Anna" },
+                "created": 1_700_000_000, "name": "Morning", "best_ms": 61_500, "distance_m": 4200,
+                "laps_ms": [61_500], "lap_starts_ms": [5000], "track": "Ring",
+            });
+            if own {
+                card["own"] =
+                    json!({ "unit": "Logger-1", "number": 7, "active": false, "complete": true });
+            }
+            card
+        };
+        let mut hash = String::new();
+        for mut request in server.incoming_requests() {
+            let mut body = String::new();
+            request.as_reader().read_to_string(&mut body).unwrap();
+            let header = |it: &&tiny_http::Header| it.field.equiv("Authorization");
+            let token = request.headers().iter().find(header);
+            let token = token.map(|it| it.value.as_str().replace("Bearer ", ""));
+            let url = request.url().to_owned();
+            heard
+                .lock()
+                .unwrap()
+                .push(format!("{} {url}", request.method()));
+            let known = |it: &String| {
+                use sha2::Digest;
+                let sum = sha2::Sha256::digest(it.as_bytes());
+                hash == sum.iter().map(|it| format!("{it:02x}")).collect::<String>()
+            };
+            let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+            let (status, answer) = if path == "/cloud/v1/pair" {
+                let body: Value = serde_json::from_str(&body).unwrap();
+                hash = body["hash"].as_str().unwrap().to_owned();
+                (
+                    200,
+                    json!({ "code": "7KQ2M9XD", "seconds": 600 })
+                        .to_string()
+                        .into_bytes(),
+                )
+            } else if let Some(path) = path.strip_prefix("/bucket/") {
+                assert_eq!(token, None, "another server gets the secret");
+                let file = files.iter().find(|it| it.0 == path).unwrap();
+                (200, packed(&file.1))
+            } else if !token.as_ref().is_some_and(known) {
+                (401, Vec::new())
+            } else {
+                let answer = match (path, query) {
+                    ("/cloud/v1/account", _) if *request.method() == tiny_http::Method::Delete => {
+                        hash.clear();
+                        Value::Null
+                    }
+                    ("/cloud/v1/account", _) => json!({ "name": "Me" }),
+                    ("/cloud/v1/recordings", it) if it.contains("scope=mine") => {
+                        json!({ "recordings": [card(true)], "next": "more" })
+                    }
+                    ("/cloud/v1/recordings", _) => {
+                        json!({ "recordings": [card(false)], "next": null })
+                    }
+                    ("/cloud/v1/open", "link=Ab9") => json!({ "recording": "b2" }),
+                    ("/cloud/v1/files", it) => {
+                        let list = files.iter().map(|(path, file)| {
+                            json!({
+                                "path": path, "size": file.len(), "stored": 10,
+                                "url": format!("{root}/bucket/{path}"),
+                            })
+                        });
+                        let mut list: Vec<Value> = list.collect();
+                        list.push(
+                            json!({ "path": "../evil.ocf", "size": 1, "stored": 1, "url": "" }),
+                        );
+                        json!({ "recording": card(it.ends_with("a1")), "files": list })
+                    }
+                    _ => {
+                        let gone = tiny_http::Response::empty(404);
+                        request.respond(gone).unwrap();
+                        continue;
+                    }
+                };
+                (200, answer.to_string().into_bytes())
+            };
+            let answer = tiny_http::Response::from_data(answer).with_status_code(status);
+            let _ = request.respond(answer);
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn copies_from_the_cloud() {
+    let (address, asked) = cloud_server();
+    let first = Studio::new();
+    let start = first.json(&json!({ "do": "start" }));
+    assert_eq!(start["cloud"], Value::Null, "the catalog has none");
+    let kind = json!({ "title": "Cloud", "address": address, "protocol": "cornera-cloud-1" });
+    let file = first.path.join("data/catalog/cloud.json");
+    std::fs::write(file, json!({ "cloud": kind }).to_string()).unwrap();
+    let service = Service::open(first.path.join("data"), |_| ()).unwrap();
+    let ask = |request: Value| match service.call(&request.to_string()) {
+        Ok(Reply::Json(text)) => Ok(serde_json::from_str::<Value>(&text).unwrap()),
+        Ok(Reply::Bytes(_)) => panic!("bytes"),
+        Err(error) => Err(error),
+    };
+    let list = |scope: &str, text: &str| {
+        ask(json!({ "do": "cloud_recordings", "scope": scope, "text": text, "from": null }))
+    };
+    let look = || ask(json!({ "do": "cloud_account" })).unwrap()["account"].clone();
+    assert!(matches!(
+        list("mine", ""),
+        Err(Error::Device("not_allowed"))
+    ));
+    assert_eq!(look(), Value::Null);
+    assert!(asked.lock().unwrap().is_empty(), "nobody asked for it yet");
+
+    assert_eq!(ask(json!({ "do": "cloud_sign_in" })).unwrap(), "7KQ2M9XD");
+    assert_eq!(look(), "Me");
+    let mine = list("mine", " é a").unwrap();
+    assert!(
+        asked
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .ends_with("&text=%C3%A9%20a")
+    );
+    assert_eq!(mine["next"], "more");
+    let mine = &mine["recordings"][0];
+    assert_eq!((&mine["by"], &mine["copied"]), (&Value::Null, &Value::Null));
+    assert_eq!((&mine["best"], &mine["laps"]), (&json!(61.5), &json!(1)));
+
+    // It takes a few steps, and is the one that the logger would send.
+    let copy = |id: &str| {
+        let mut steps = 0;
+        loop {
+            let now = ask(json!({ "do": "cloud_copy", "id": id })).unwrap();
+            steps += 1;
+            if let Some(session) = now["session"].as_str() {
+                return (session.to_owned(), steps);
+            }
+            assert!(now["done"].as_u64() > Some(0) && steps < 9, "{now}");
+        }
+    };
+    let (own, steps) = copy("a1");
+    assert_eq!(steps, 3);
+    assert_eq!(
+        list("mine", "").unwrap()["recordings"][0]["copied"],
+        json!(own)
+    );
+    let folder = first.path.join("data/library").join(&own);
+    assert!(
+        folder.join("files/2/2.ocf").is_file() && folder.join("files/properties.json").is_file()
+    );
+    assert!(!first.path.join("data/library/evil.ocf").exists());
+    let before = asked.lock().unwrap().len();
+    assert_eq!(copy("a1"), (own.clone(), 1), "nothing comes twice");
+    assert_eq!(asked.lock().unwrap().len(), before + 1);
+
+    let link = json!({ "do": "cloud_follow", "link": "https://a.example/s/#Ab9" });
+    assert_eq!(ask(link).unwrap(), "b2");
+    let gone = json!({ "do": "cloud_follow", "link": "https://a.example/s/#Old" });
+    assert!(matches!(ask(gone), Err(Error::NotFound)));
+    let (other, _) = copy("b2");
+    assert_ne!(other, own);
+    let start = ask(json!({ "do": "start" })).unwrap();
+    let sessions = start["sessions"].as_array().unwrap();
+    let find = |id: &str| sessions.iter().find(|it| it["id"] == id).unwrap();
+    assert_eq!(
+        (&find(&own)["device"], &find(&own)["notes"]),
+        (&json!("Logger-1"), &json!(""))
+    );
+    assert_eq!(
+        (&find(&other)["device"], &find(&other)["notes"]),
+        (&Value::Null, &json!("Anna"))
+    );
+
+    // The secret is only for this user, and only for this server.
+    let saved = first.path.join("data/cloud.json");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&saved).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert!(std::fs::read_to_string(&saved).unwrap().contains(&address));
+    let out = ask(json!({ "do": "cloud_sign_out" })).unwrap();
+    assert_eq!(out["account"], Value::Null);
+    assert!(!std::fs::read_to_string(&saved).unwrap().contains(&address));
+    assert!(matches!(
+        list("mine", ""),
+        Err(Error::Device("not_allowed"))
+    ));
+}
+
 #[test]
 fn finds_sessions_that_are_probably_twice() {
     let studio = Studio::new();

@@ -2,7 +2,6 @@
 
 mod cornera_lan;
 mod finder;
-mod pack;
 mod pinned;
 mod receiver;
 pub mod web;
@@ -32,10 +31,4 @@ pub fn pair(
         cornera_lan::NAME => cornera_lan::pair(place, id, name, show_code),
         other => Err(Error::UnknownProtocol(other.to_owned())),
     }
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    let digit = |it: u8| char::from(it).to_digit(16).map(|it| it as u8);
-    let pair = |it: &[u8]| Some(digit(it[0])? << 4 | digit(*it.get(1)?)?);
-    text.as_bytes().chunks(2).map(pair).collect()
 }

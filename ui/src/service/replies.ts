@@ -1,5 +1,8 @@
 import type {
   ChannelInfo,
+  CloudCopy,
+  CloudInfo,
+  CloudPage,
   CornerReport,
   Imagery,
   Imported,
@@ -28,6 +31,12 @@ interface Replies {
   save_key: string[];
   list_recordings: RemoteInfo[];
   receive: ReceiverInfo;
+  cloud_sign_in: string;
+  cloud_account: CloudInfo;
+  cloud_sign_out: CloudInfo;
+  cloud_recordings: CloudPage;
+  cloud_follow: string;
+  cloud_copy: CloudCopy;
   newer_version: Release | null;
 }
 

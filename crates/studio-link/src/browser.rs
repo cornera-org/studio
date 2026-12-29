@@ -47,7 +47,7 @@ impl Receiver {
 }
 
 pub mod web {
-    use crate::{Error, Result};
+    use crate::{Answer, Ask, Error, Result, hex};
     use std::io::ErrorKind;
     use std::time::Duration;
 
@@ -68,6 +68,21 @@ pub mod web {
         })?;
         let fresh = Duration::ZERO;
         Ok(Image { bytes, fresh })
+    }
+
+    /// As with images, but the page only gets them once all are asked for.
+    /// The answer has its status in front, in two bytes.
+    pub fn ask(asks: &[Ask]) -> Vec<Result<Answer>> {
+        let one = |ask: &Ask| {
+            let name = serde_json::to_vec(ask).map_err(|_| Error::Protocol)?;
+            let mut bytes = std::fs::read(format!("/web/ask/{}", hex(&name)))
+                .map_err(|_| Error::Unreachable)?;
+            let status = bytes.first_chunk().ok_or(Error::Protocol)?;
+            let status = u16::from_be_bytes(*status);
+            bytes.drain(..2);
+            Ok(Answer { status, bytes })
+        };
+        asks.iter().map(one).collect()
     }
 
     pub fn text(_: &str) -> Result<String> {

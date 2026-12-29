@@ -1,9 +1,9 @@
 //! Ordinary servers on the internet.
 
-use crate::{Error, Result};
+use crate::{Answer, Ask, Error, Result, pack};
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{CACHE_CONTROL, CONTENT_TYPE};
-use reqwest::{StatusCode, Url};
+use reqwest::{Method, StatusCode, Url};
 use std::io::Read;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -18,10 +18,10 @@ pub struct Image {
     pub fresh: Duration,
 }
 
-fn get(url: &str) -> Result<Response> {
+fn client() -> Result<&'static Client> {
     // Made once, as it keeps connections open for the next answers.
     static CLIENT: OnceLock<Option<Client>> = OnceLock::new();
-    let client = CLIENT
+    CLIENT
         .get_or_init(|| {
             let client = Client::builder()
                 .user_agent("cornera-studio")
@@ -30,9 +30,49 @@ fn get(url: &str) -> Result<Response> {
             client.build().ok()
         })
         .as_ref()
-        .ok_or(Error::Protocol)?;
+        .ok_or(Error::Protocol)
+}
+
+/// Whatever the server says. All of them at once.
+pub fn ask(asks: &[Ask]) -> Vec<Result<Answer>> {
+    std::thread::scope(|scope| {
+        let work: Vec<_> = asks
+            .iter()
+            .map(|it| scope.spawn(move || ask_one(it)))
+            .collect();
+        work.into_iter()
+            .map(|it| it.join().unwrap_or(Err(Error::Protocol)))
+            .collect()
+    })
+}
+
+fn ask_one(ask: &Ask) -> Result<Answer> {
+    let method = Method::from_bytes(ask.method.as_bytes()).map_err(|_| Error::Protocol)?;
+    let address = Url::parse(&ask.address).map_err(|_| Error::NotThere)?;
+    let mut request = client()?
+        .request(method, address)
+        .timeout(Duration::from_secs(60));
+    if let Some(token) = &ask.token {
+        request = request.bearer_auth(token);
+    }
+    if let Some(body) = &ask.body {
+        request = request
+            .header(CONTENT_TYPE, "application/json")
+            .body(body.clone());
+    }
+    let answer = request.send().map_err(|_| Error::Unreachable)?;
+    let status = answer.status().as_u16();
+    let mut bytes = Vec::new();
+    answer
+        .take(pack::LIMIT as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Unreachable)?;
+    Ok(Answer { status, bytes })
+}
+
+fn get(url: &str) -> Result<Response> {
     let url = Url::parse(url).map_err(|_| Error::NotThere)?;
-    let answer = client.get(url).send().map_err(|_| Error::Unreachable)?;
+    let answer = client()?.get(url).send().map_err(|_| Error::Unreachable)?;
     match answer.status() {
         StatusCode::OK => Ok(answer),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::NotAllowed),

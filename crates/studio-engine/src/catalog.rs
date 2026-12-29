@@ -26,6 +26,7 @@ pub struct Catalog {
     pub fields: BTreeMap<String, Field>,
     pub devices: Vec<Device>,
     pub receiver: Option<Receiver>,
+    pub cloud: Option<Cloud>,
     pub converters: Vec<Converter>,
     pub imagery: Vec<Imagery>,
     /// Where the tracks of games are on earth: "format.track", or
@@ -82,6 +83,15 @@ pub struct Receiver {
     /// What this computer announces on the network (mDNS).
     pub service: String,
     pub port: u16,
+    pub protocol: String,
+}
+
+/// Where people keep their recordings on a server, and share them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Cloud {
+    pub title: String,
+    pub address: String,
     pub protocol: String,
 }
 

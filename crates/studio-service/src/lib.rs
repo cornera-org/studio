@@ -2,6 +2,7 @@
 //! [`Request`] and gets a [`Reply`]; what happens in between comes as an
 //! [`Event`]. Nothing here knows how they travel.
 
+mod cloud;
 mod devices;
 mod imagery;
 mod library;
@@ -13,6 +14,7 @@ mod tracks;
 mod types;
 mod updates;
 
+use cloud::{Account, CloudInfo};
 use devices::{DeviceInfo, Devices, Progress};
 use imagery::{Images, Square};
 use library::{About, Library};
@@ -27,6 +29,7 @@ use store::{Folder, lock};
 use studio_engine::catalog::Style;
 use studio_engine::maths::{Constant, FUNCTIONS, Formula, Mistake};
 use studio_engine::{Catalog, Track, avro, example, foreign};
+use studio_link::cloud::Scope;
 use studio_link::{Place, session};
 use tracks::Tracks;
 #[cfg(feature = "ts")]
@@ -279,6 +282,26 @@ pub enum Request {
         ids: Vec<String>,
     },
     StopCopy,
+
+    /// Gives the code to type on the phone.
+    CloudSignIn,
+    /// Whether this computer is in now.
+    CloudAccount,
+    CloudSignOut,
+    CloudRecordings {
+        #[cfg_attr(feature = "ts", ts(type = "\"mine\" | \"shared\" | \"public\""))]
+        scope: Scope,
+        text: String,
+        from: Option<String>,
+    },
+    /// What a link leads to. It is among the shared ones from then on.
+    CloudFollow {
+        link: String,
+    },
+    /// Copies a part of a recording. Ask again until there is a session.
+    CloudCopy {
+        id: String,
+    },
     /// Lets devices send their recordings by themselves.
     Receive {
         on: bool,
@@ -301,6 +324,8 @@ pub struct Start {
     pub devices: Vec<DeviceInfo>,
     /// Nothing if no device can send anything.
     pub receiver: Option<ReceiverInfo>,
+    /// Nothing if the catalog has none.
+    pub cloud: Option<CloudInfo>,
     /// Endings of the files that can be imported.
     pub extensions: Vec<String>,
     /// The servers of images that the user has a key for.
@@ -355,6 +380,7 @@ pub struct Service {
     catalog: Mutex<Arc<Catalog>>,
     devices: Devices,
     receiving: Receiving,
+    cloud: Account,
     images: Images,
     shelf: Shelf,
 }
@@ -400,6 +426,7 @@ impl Service {
             catalog: Mutex::new(Arc::new(read_catalog(&path.join("catalog")))),
             devices: Devices::open(path.join("devices.json")),
             receiving: Receiving::open(path.join("receiver.json")),
+            cloud: Account::open(path.join("cloud.json")),
             images: Images::open(path.join("imagery"), path.join("keys.json")),
             shelf: Shelf::default(),
             path,
@@ -484,6 +511,12 @@ impl Service {
             | Request::CopyRecordings { .. }
             | Request::StopCopy
             | Request::Receive { .. } => self.device_request(request)?,
+            Request::CloudSignIn
+            | Request::CloudAccount
+            | Request::CloudSignOut
+            | Request::CloudRecordings { .. }
+            | Request::CloudFollow { .. }
+            | Request::CloudCopy { .. } => self.cloud_request(request)?,
             other => {
                 self.document_request(other)?;
                 Value::Null
@@ -526,6 +559,7 @@ impl Service {
             settings: store::read(&self.path.join("settings.json")).unwrap_or_default(),
             devices: self.devices.list(),
             receiver: self.receiver(),
+            cloud: catalog.cloud.as_ref().map(|it| self.cloud.info(it)),
             keys: self.images.known(),
             catalog: Catalog::clone(&catalog),
             folder: (!IN_BROWSER).then(|| self.path.to_string_lossy().into_owned()),
@@ -776,6 +810,32 @@ impl Service {
         (self.emit)(Event::Devices {
             devices: self.devices.list(),
         });
+    }
+
+    fn cloud_request(&self, request: Request) -> Result<Value> {
+        let catalog = self.catalog();
+        let kind = catalog.cloud.as_ref().ok_or(Error::NotFound)?;
+        Ok(match request {
+            Request::CloudSignIn => json!(self.cloud.sign_in(kind)?),
+            Request::CloudAccount => json!(self.cloud.look(kind)?),
+            Request::CloudSignOut => {
+                self.cloud.sign_out(kind)?;
+                json!(self.cloud.info(kind))
+            }
+            Request::CloudRecordings { scope, text, from } => {
+                let (library, from) = (&self.library, from.as_deref());
+                json!(self.cloud.recordings(kind, library, scope, &text, from)?)
+            }
+            Request::CloudFollow { link } => json!(self.cloud.follow(kind, &link)?),
+            Request::CloudCopy { id } => {
+                let (copy, about) = self.cloud.copy(kind, &self.library, &id)?;
+                if let (Some(id), Some(about)) = (&copy.session, about) {
+                    self.add_copied(id, about)?;
+                }
+                json!(copy)
+            }
+            _ => unreachable!("not about the cloud"),
+        })
     }
 
     fn device_request(self: &Arc<Self>, request: Request) -> Result<Value> {

@@ -3593,6 +3593,7 @@ dependencies = [
 name = "studio-link"
 version = "0.3.0"
 dependencies = [
+ "crc32fast",
  "getrandom 0.4.4",
  "http-body-util",
  "hyper",
@@ -3605,6 +3606,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "snap",
  "thiserror 2.0.24",
  "tokio",
  "tokio-rustls",

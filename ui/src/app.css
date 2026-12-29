@@ -889,6 +889,32 @@ kbd {
   text-overflow: ellipsis;
 }
 
+.cloud-list {
+  display: grid;
+  align-content: start;
+  min-height: 40vh;
+}
+
+.cloud-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 100px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cloud-row > .grow {
+  display: grid;
+  gap: 1px;
+}
+
+.cloud-row > .grow > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dropzone {
   display: grid;
   gap: 8px;

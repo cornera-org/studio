@@ -3,8 +3,7 @@
 //! this computer's own, and a key. The logger learns both from a code that its
 //! phone app scans.
 
-use super::{pack, unhex};
-use crate::{Arrival, Error, Result, Shelf, hex, random, session};
+use crate::{Arrival, Error, Result, Shelf, hex, pack, random, session, unhex};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{AUTHORIZATION, CONTENT_TYPE};
