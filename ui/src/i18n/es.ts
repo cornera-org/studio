@@ -96,7 +96,7 @@ export const es: Dictionary = {
   },
   cloud: {
     browse: "Explorar",
-    code: "Escríbelo en la app, en Cuenta",
+    code: "Escríbelo en la app: More > Cloud",
     hint: "Grabaciones de tu cuenta, y compartidas",
     incomplete: "Aún no ha llegado todo",
     mine: "Mías",

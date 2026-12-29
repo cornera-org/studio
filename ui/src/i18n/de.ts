@@ -96,7 +96,7 @@ export const de: Dictionary = {
   },
   cloud: {
     browse: "Durchsuchen",
-    code: "In der Handy-App unter Konto eingeben",
+    code: "In der Handy-App eingeben: More > Cloud",
     hint: "Aufzeichnungen deines Kontos, und geteilte",
     incomplete: "Noch nicht alles angekommen",
     mine: "Meine",

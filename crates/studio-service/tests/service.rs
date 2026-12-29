@@ -575,11 +575,55 @@ fn devices_send_their_recordings() {
     assert!(http.get(&root).send().is_err(), "it still answers");
 }
 
+/// Answers with what `answer` makes of the method, the path, the token and the
+/// body. The pool of `tiny_http` may forget one of several requests at once.
+fn serve(
+    listener: &std::net::TcpListener,
+    answer: impl FnMut(&str, &str, Option<&str>, &str) -> (u16, Vec<u8>) + Send,
+) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let answer = std::sync::Mutex::new(answer);
+    let one = |stream: std::net::TcpStream| -> Option<()> {
+        let mut reader = BufReader::new(&stream);
+        let (mut first, mut token, mut length) = (String::new(), None, 0);
+        reader.read_line(&mut first).ok()?;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).ok()?;
+            let Some((name, value)) = line.trim_end().split_once(": ") else {
+                break;
+            };
+            match name.to_ascii_lowercase().as_str() {
+                "authorization" => token = value.strip_prefix("Bearer ").map(str::to_owned),
+                "content-length" => length = value.parse().ok()?,
+                _ => {}
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).ok()?;
+        let mut parts = first.split(' ');
+        let (method, url) = (parts.next()?, parts.next()?);
+        let body = String::from_utf8(body).ok()?;
+        let (status, content) = (answer.lock().ok()?)(method, url, token.as_deref(), &body);
+        let length = content.len();
+        let head = format!(
+            "HTTP/1.1 {status} Status\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+        );
+        (&stream).write_all(head.as_bytes()).ok()?;
+        (&stream).write_all(&content).ok()
+    };
+    std::thread::scope(|scope| {
+        for stream in listener.incoming().flatten() {
+            scope.spawn(|| one(stream));
+        }
+    });
+}
+
 /// A stand-in for a server with recordings: one's own, and one of Anna. Counts
 /// how many packages it gave, and has what it was asked.
 fn cloud_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
-    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", server.server_addr().to_ip().unwrap());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
     let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let (heard, root) = (Arc::clone(&asked), address.clone());
     std::thread::spawn(move || {
@@ -606,25 +650,16 @@ fn cloud_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
             card
         };
         let mut hash = String::new();
-        for mut request in server.incoming_requests() {
-            let mut body = String::new();
-            request.as_reader().read_to_string(&mut body).unwrap();
-            let header = |it: &&tiny_http::Header| it.field.equiv("Authorization");
-            let token = request.headers().iter().find(header);
-            let token = token.map(|it| it.value.as_str().replace("Bearer ", ""));
-            let url = request.url().to_owned();
-            heard
-                .lock()
-                .unwrap()
-                .push(format!("{} {url}", request.method()));
-            let known = |it: &String| {
+        serve(&listener, move |method, url, token, body| {
+            heard.lock().unwrap().push(format!("{method} {url}"));
+            let known = |it: &str| {
                 use sha2::Digest;
                 let sum = sha2::Sha256::digest(it.as_bytes());
                 hash == sum.iter().map(|it| format!("{it:02x}")).collect::<String>()
             };
-            let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+            let (path, query) = url.split_once('?').unwrap_or((url, ""));
             let (status, answer) = if path == "/cloud/v1/pair" {
-                let body: Value = serde_json::from_str(&body).unwrap();
+                let body: Value = serde_json::from_str(body).unwrap();
                 hash = body["hash"].as_str().unwrap().to_owned();
                 (
                     200,
@@ -636,11 +671,11 @@ fn cloud_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
                 assert_eq!(token, None, "another server gets the secret");
                 let file = files.iter().find(|it| it.0 == path).unwrap();
                 (200, packed(&file.1))
-            } else if !token.as_ref().is_some_and(known) {
+            } else if !token.is_some_and(known) {
                 (401, Vec::new())
             } else {
                 let answer = match (path, query) {
-                    ("/cloud/v1/account", _) if *request.method() == tiny_http::Method::Delete => {
+                    ("/cloud/v1/account", _) if method == "DELETE" => {
                         hash.clear();
                         Value::Null
                     }
@@ -665,17 +700,12 @@ fn cloud_server() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
                         );
                         json!({ "recording": card(it.ends_with("a1")), "files": list })
                     }
-                    _ => {
-                        let gone = tiny_http::Response::empty(404);
-                        request.respond(gone).unwrap();
-                        continue;
-                    }
+                    _ => return (404, Vec::new()),
                 };
                 (200, answer.to_string().into_bytes())
             };
-            let answer = tiny_http::Response::from_data(answer).with_status_code(status);
-            let _ = request.respond(answer);
-        }
+            (status, answer)
+        });
     });
     (address, asked)
 }

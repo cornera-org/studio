@@ -94,7 +94,7 @@ export const en = {
   },
   cloud: {
     browse: "Browse",
-    code: "Type it in the phone app, under Account",
+    code: "Type it in the phone app: More > Cloud",
     hint: "Recordings on your account, and shared ones",
     incomplete: "Not all of it has arrived yet",
     mine: "Mine",
