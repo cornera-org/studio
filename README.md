@@ -1,121 +1,69 @@
 # Cornera Studio
 
-Analysis of recordings from data loggers, for motorcycles and cars: laps, traces,
-track map, corner by corner comparison and calculated channels. For Linux,
-Windows and macOS, with a mouse or a touch screen, and as a web page:
-**[studio.cornera.net](https://studio.cornera.net)**.
+Analysis of motorcycle and car telemetry recordings for desktop, tablet, phone, and the web.
 
-- Reads the recordings of Cornera's loggers as they are, over the network, from
-  a USB stick or as files (`.mses` for a session, `.mevt` for an event), and also
-  AiM's XRK and XRZ files, Alfano exports (zip and CSV), CSV (such as from
-  RaceStudio, with its laps), GPX and VBO.
-- Replays of Assetto Corsa lie on the real track, next to real laps. They are
-  marked, and never count as the best. A track of a mod is found by its shape,
-  once you drove the real one.
-- Copies rides from a logger once they are over. Or loggers send them here by
-  themselves: turn on *Automatic copy* in the library, and scan the code with the
-  logger's phone app. The computer's firewall has to let port 8445 in. Copying
-  from a Mako needs its version 0.1.0-rc.77 or later.
-- Copies recordings that you keep in the Cornera cloud, and those that others share
-  with you. Sign in with a code from the library, typed into the phone app. Nothing
-  goes there from here.
-- In English, French, German, Italian and Spanish.
-- Nothing about a logger is built in. What its channels are called, which units
-  they have and how to find it on the network is data: see
-  [docs/catalogs.md](docs/catalogs.md).
-- Aerial images under the track. Those of France, Spain, Switzerland, the
-  Netherlands and the USA are free, and stay on the computer for tracks without a
-  network. Settings takes a key of Esri for the rest of the world, and a catalog
-  can add other servers.
-- Formulas know their units: see [docs/maths.md](docs/maths.md).
+[Web app](https://studio.cornera.net) · [Releases](https://github.com/cornera-org/studio/releases) · [Formulas](docs/maths.md) · [Catalogs](docs/catalogs.md)
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/img/overview-light.png">
+  <img alt="Cornera Studio overview showing track map, traces, sector times, and lap list" src="docs/img/overview-dark.png">
+</picture>
+
+## Features
+
+- **Laps & corners:** Compare laps along the track line with delta traces, sector splits, corner-by-corner time to find, and cross-session references.
+- **Track maps & imagery:** Color tracks by delta or any channel over cached aerial imagery (FR, ES, CH, NL, US included; Esri key optional).
+- **Open formats:** Native Cornera recordings (`.mses`, `.mevt`), AiM (`.xrk`, `.xrz`), Alfano (`.zip`, CSV), CSV, GPX, VBO, and Assetto Corsa replays.
+- **Device & cloud sync:** Pair loggers over the local network, enable automatic upload (port `8445`), or pull shared recordings from Cornera Cloud.
+- **Maths & vehicles:** Unit-aware calculated channels, starter formula wizard, vehicle constants, and data-driven channel catalogs.
+- **Everywhere:** Linux, Windows, macOS, and offline-capable browser mode in English, French, German, Italian, and Spanish.
+
+## Screenshots
+
+| Corners | Multi-channel compare |
+| --- | --- |
+| ![Corner-by-corner time to find](docs/img/corners.png) | ![Multi-channel trace comparison](docs/img/compare.png) |
 
 ## Install
 
-From the [releases](https://github.com/cornera-org/studio/releases):
+Download from [Releases](https://github.com/cornera-org/studio/releases):
 
-| | |
-|---|---|
-| Windows | `…x64-setup.exe`. The installer is not signed: choose *More info*, then *Run anyway*. |
-| macOS 13.1 or later | `…universal.dmg`. The app is not notarized: open it once, then allow it in *System Settings → Privacy & Security*. |
-| Debian, Ubuntu | `…amd64.deb` |
+| Platform | Package |
+| --- | --- |
+| Windows | `…x64-setup.exe` *(unsigned: More info → Run anyway)* |
+| macOS 13.1+ | `…universal.dmg` *(not notarized: allow in Privacy & Security)* |
+| Debian / Ubuntu | `…amd64.deb` |
 | Fedora | `…x86_64.rpm` |
-| Other Linux | `…amd64.AppImage`. Make it executable, then start it. |
+| Other Linux | `…amd64.AppImage` *(`chmod +x` then run)* |
 
-### As a web page
-
-[studio.cornera.net](https://studio.cornera.net) needs no installation. There is no
-server behind it: recordings are analysed and kept in the browser and go nowhere
-else. Once it was open, it also opens without a network, and on a phone or tablet
-it can be put on the home screen.
-
-It does all that the app does, except for what needs the local network: finding
-loggers and copying from them. A browser may delete what a page keeps, so export
-what matters.
-
-`just page` puts it into `ui/dist-web`: files that any web server can offer, in any
-folder, over HTTPS.
-
-## Data
-
-Everything is plain files in the app's data folder (Settings shows where):
-
-| | |
-|---|---|
-| `library/<session>/files/` | The recording, exactly as it came. |
-| `library/<session>/session.json` | Name, notes, vehicle, and a summary for the list. |
-| `tracks/`, `vehicles/`, `workbooks/` | A JSON file for each. |
-| `maths.json`, `settings.json` | Formulas and settings. |
-| `catalog/` | Your additions to the built-in catalogs. |
-| `imagery/` | Aerial images that were on the screen. Can be deleted. |
-| `devices.json`, `receiver.json`, `keys.json` | Loggers that let this computer in, what lets loggers in here, and keys of image servers. Keep them to yourself. |
-| `versions.json` | The newest version of the app. It asks GitHub once a day, unless Settings says not to. |
+**Web:** [studio.cornera.net](https://studio.cornera.net) runs locally in the browser with no server or install. Everything except local-network device discovery works offline; export recordings you want to keep.
 
 ## Build
 
-Needs Rust, Node.js 24, [just](https://just.systems), [pre-commit](https://pre-commit.com),
-and on Linux the web view: `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev`.
+Requires Rust, Node.js 24, [just](https://just.systems), and on Linux `libwebkit2gtk-4.1-dev librsvg2-dev`.
 
 ```sh
-just setup   # once
-just dev     # run it
-just test    # all tests that need no logger
-just lint    # what CI checks
-just build   # installers for this system
-just page    # the web page, or `just show-page` to try it
+just setup      # install packages and Git hooks (once)
+just dev        # run desktop app
+just test       # run Rust, WASM, and UI tests
+just lint       # fmt, clippy, Biome, and tsc
+just build      # build installers for this OS
+just page       # build static web app into ui/dist-web
 ```
 
-`tools/simulator.sh` tests pairing, copying and receiving with a
-[virtual Mako](https://github.com/cornera-org/mako-sim), which runs the software of
-a real one. CI does that, too.
+| Path | Role |
+| --- | --- |
+| `crates/studio-engine` | File readers, laps, track alignment, stats, formulas |
+| `crates/studio-link` | Device discovery, pairing, sync, cloud, imagery |
+| `crates/studio-service` | Library, open sessions, JSON request/reply API |
+| `crates/studio-web` | WebAssembly host for the browser build |
+| `ui/` | React interface with canvas plots (`ui/web/` for browser) |
+| `app/` | Tauri desktop shell |
 
-## Parts
+## Sources & License
 
-| | |
-|---|---|
-| `crates/studio-engine` | Reads files, cuts laps, lines them up along the track, statistics, formulas. No network, no screen. |
-| `crates/studio-link` | Everything on a network: finds loggers, pairs with them, copies or receives recordings, gets aerial images. |
-| `crates/studio-service` | The library, open sessions, documents. Takes requests, gives replies. |
-| `ui/` | The interface: React, with plots on canvas. |
-| `app/` | The window (Tauri) that connects the two. |
-| `crates/studio-web`, `ui/web/` | The web page that connects the two: the same service as WebAssembly, and the small system it runs on. |
+- Track outlines and game world locations: [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL); circuit names: [Wikidata](https://www.wikidata.org) (CC0).
+- Format references: [libxrk](https://github.com/m3rlin45/libxrk) (MIT), [OpenSourceRacingAnalytics](https://github.com/henrikingo/OpenSourceRacingAnalytics) (Apache-2.0), [DovesDataViewer](https://github.com/TheAngryRaven/DovesDataViewer) (GPL-3.0).
+- Aerial imagery credits are displayed directly on the map.
 
-A tag such as `v0.1.0` builds the installers and puts them into a draft release.
-Publishing that also puts the version on studio.cornera.net.
-
-## Sources
-
-The line of the example's circuit is from [OpenStreetMap](https://www.openstreetmap.org/copyright)
-(© OpenStreetMap contributors, ODbL), the names of circuits are from
-[Wikidata](https://www.wikidata.org) (CC0). Where the tracks of games are on earth
-(`worlds.json`) was worked out from OpenStreetMap, too, and is under the same license.
-What is known about AiM's files comes from [libxrk](https://github.com/m3rlin45/libxrk)
-(MIT), and about Alfano's exports from
-[OpenSourceRacingAnalytics](https://github.com/henrikingo/OpenSourceRacingAnalytics)
-(Apache-2.0) and
-[DovesDataViewer](https://github.com/TheAngryRaven/DovesDataViewer) (GPL-3.0).
-The credits of aerial images are shown with them.
-
-## License
-
-GPL-3.0-or-later, see [LICENSE](LICENSE). The installers contain the notices of the
-libraries and fonts, which `tools/notices.mjs` collects.
+Licensed under [GPL-3.0-or-later](LICENSE).
