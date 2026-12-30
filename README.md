@@ -16,6 +16,9 @@ Windows and macOS, with a mouse or a touch screen, and as a web page:
   themselves: turn on *Automatic copy* in the library, and scan the code with the
   logger's phone app. The computer's firewall has to let port 8445 in. Copying
   from a Mako needs its version 0.1.0-rc.77 or later.
+- Copies recordings that you keep in the Cornera cloud, and those that others share
+  with you. Sign in with a code from the library, typed into the phone app. Nothing
+  goes there from here.
 - In English, French, German, Italian and Spanish.
 - Nothing about a logger is built in. What its channels are called, which units
   they have and how to find it on the network is data: see

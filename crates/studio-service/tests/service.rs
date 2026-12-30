@@ -715,7 +715,7 @@ fn copies_from_the_cloud() {
     let (address, asked) = cloud_server();
     let first = Studio::new();
     let start = first.json(&json!({ "do": "start" }));
-    assert_eq!(start["cloud"], Value::Null, "the catalog has none");
+    assert_eq!(start["cloud"]["account"], Value::Null, "nobody signed in");
     let kind = json!({ "title": "Cloud", "address": address, "protocol": "cornera-cloud-1" });
     let file = first.path.join("data/catalog/cloud.json");
     std::fs::write(file, json!({ "cloud": kind }).to_string()).unwrap();

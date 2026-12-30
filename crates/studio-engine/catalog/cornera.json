@@ -24,5 +24,10 @@
     "lap.lap_delta_ms": { "unit": "ms" }
   },
   "devices": [{ "service": "_cornera-mako._tcp", "port": 8443, "protocol": "cornera-lan-1" }],
-  "receiver": { "service": "_cornera-upload._tcp", "port": 8445, "protocol": "cornera-upload-1" }
+  "receiver": { "service": "_cornera-upload._tcp", "port": 8445, "protocol": "cornera-upload-1" },
+  "cloud": {
+    "title": "Cornera cloud",
+    "address": "https://peaceful-zebra-32.convex.site",
+    "protocol": "cornera-cloud-1"
+  }
 }
