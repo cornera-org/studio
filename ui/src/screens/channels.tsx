@@ -1,26 +1,101 @@
-import { useEffect, useMemo, useState } from "react";
-import { hasOverlay, typing } from "../commands.ts";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { go, hasOverlay, typing } from "../commands.ts";
 import { number } from "../i18n/format.ts";
 import { channelName } from "../i18n/index.ts";
+import { configureTile, currentSheet } from "../layout/edit.ts";
+import { tiles } from "../layout/tree.ts";
 import { Field, NumberInput, TextInput } from "../parts/fields.tsx";
+import { Icon } from "../parts/icons.tsx";
+import { colours, FONT, lapColour } from "../plot/colours.ts";
+import { trace } from "../plot/draw.ts";
+import { niceRange } from "../plot/scale.ts";
+import { type Paint, Surface } from "../plot/surface.tsx";
 import type { ChannelInfo } from "../service/types.ts";
 import { languageOf, saveStyle, useStudio, useText } from "../state/studio.ts";
-import { useLook } from "../tiles/hooks.ts";
+import { useAxis, useLaps, useLines, useLook } from "../tiles/hooks.ts";
+import { otherPanes, type TracesSettings } from "../tiles/traces.tsx";
+
+function ChannelPreview({ channel, unit }: { channel: string; unit: string }) {
+  const laps = useLaps();
+  const axis = useAxis();
+  const [lines] = useLines(laps, axis, [channel]);
+  const paint = useCallback<Paint>(
+    (context, width, height) => {
+      const theme = colours.get();
+      const there = (lines ?? []).flatMap((it) => it ?? []);
+      if (there.length === 0) return;
+      const [low, high] = niceRange(
+        Math.min(...there.map((it) => it.min)),
+        Math.max(...there.map((it) => it.max)),
+      );
+      const to = Math.max(...there.map((it) => it.length));
+      const area = { x: 0, y: 10, width, height: height - 20, from: 0, to, low, high };
+      if (low < 0 && high > 0) {
+        context.fillStyle = theme.line;
+        context.fillRect(0, area.y + (high / (high - low)) * area.height, width, 1);
+      }
+      lines?.forEach((line, index) => {
+        if (!line) return;
+        context.beginPath();
+        trace(context, line, area);
+        context.strokeStyle = theme[lapColour(laps[index]?.colour ?? 0)];
+        context.lineWidth = 1.6;
+        context.stroke();
+      });
+      context.font = FONT;
+      context.fillStyle = theme.muted;
+      context.textBaseline = "top";
+      context.fillText(`${number(high, 1)} ${unit}`, 10, 10);
+      context.textBaseline = "bottom";
+      context.fillText(`${number(low, 1)} ${unit}`, 10, height - 10);
+    },
+    [lines, laps, unit],
+  );
+  return <Surface paint={paint} />;
+}
 
 function Editor({ channel }: { channel: ChannelInfo }) {
   const words = useText();
   const language = useStudio(languageOf);
   const style = useStudio((state) => state.catalog.channels[channel.id]);
   const look = useLook(channel.id);
+  const hasTraces = useStudio(() =>
+    tiles(currentSheet()?.layout ?? null).some((it) => it.type === "traces"),
+  );
   const change = (part: Partial<NonNullable<typeof style>>) =>
     void saveStyle(channel.id, { name: {}, hold: channel.step, ...style, ...part });
+
+  const addToSheet = () => {
+    const all = tiles(currentSheet()?.layout ?? null);
+    const target = all.find((it) => it.type === "traces");
+    if (!target) return;
+    const settings = target.settings as unknown as TracesSettings;
+    const panes = [...settings.panes, ...otherPanes(useStudio.getState(), settings)];
+    configureTile(target.id, { panes: [...panes, { channels: [channel.id], height: 1 }] });
+    go("laps");
+  };
+
   return (
     <section className="panel">
-      <div className="surface-card" style={{ maxWidth: 460, gap: 14 }}>
-        <div>
-          <h2>{look.name}</h2>
-          <span className="figure quiet">{channel.id}</span>
+      <div className="surface-card wide" style={{ gap: 12 }}>
+        <div className="row">
+          <div className="grow" style={{ minWidth: 0 }}>
+            <h2>{look.name}</h2>
+            <span className="figure quiet">
+              {channel.id} · {number(channel.rate, channel.rate < 10 ? 1 : 0)} Hz
+            </span>
+          </div>
+          <button type="button" className="button main" disabled={!hasTraces} onClick={addToSheet}>
+            <Icon name="plus" size={14} />
+            {words.channels.addToSheet}
+          </button>
         </div>
+        <div className="plotbox" style={{ minHeight: 190, flex: "none" }}>
+          <ChannelPreview channel={channel.id} unit={channel.unit} />
+        </div>
+      </div>
+
+      <div className="surface-card" style={{ maxWidth: 460, gap: 12 }}>
         <div style={{ display: "grid", gap: 6 }}>
           <Field label={words.common.name}>
             <TextInput
@@ -74,8 +149,6 @@ function Editor({ channel }: { channel: ChannelInfo }) {
             {number(channel.min, look.decimals)} … {number(channel.max, look.decimals)}{" "}
             {channel.unit}
           </b>
-          {" · "}
-          <b className="figure">{number(channel.rate, channel.rate < 10 ? 1 : 0)} Hz</b>
         </p>
       </div>
     </section>
@@ -125,6 +198,9 @@ export function ChannelsScreen() {
     return (
       <div className="empty">
         <span>{words.laps.choose}</span>
+        <button type="button" className="button main" onClick={() => go("library")}>
+          {words.screens.library}
+        </button>
       </div>
     );
   }
@@ -158,8 +234,14 @@ export function ChannelsScreen() {
               aria-current={it.id === selected?.id}
               onClick={() => setChosen(it.id)}
             >
-              {it.text}
-              <small>{it.unit}</small>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {it.text}
+              </span>
+              <small>
+                {[it.unit, `${number(it.rate, it.rate < 10 ? 1 : 0)} Hz`]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
             </button>
           ))}
         </div>

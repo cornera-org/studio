@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { hasOverlay, typing } from "../commands.ts";
-import { bytes, kilometres, lapTime, number } from "../i18n/format.ts";
+import { kilometres, lapTime, number } from "../i18n/format.ts";
 import { askSure } from "../parts/ask.tsx";
 import { choose } from "../parts/chooser.tsx";
-import { Field, TextInput } from "../parts/fields.tsx";
+import { openConnectWizard } from "../parts/connect-wizard.tsx";
+import { Field } from "../parts/fields.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { Dialog, openMenu } from "../parts/menu.tsx";
+import { openSyncDrawer, useDeviceWatch } from "../parts/sync-drawer.tsx";
+import { openVehiclesDialog } from "../parts/vehicles-dialog.tsx";
 import { ahead } from "../service/ahead.ts";
-import { ask, browse, onDrop, pick, reasonOf, saveAs } from "../service/client.ts";
-import type { DeviceInfo, RemoteInfo, SessionInfo } from "../service/types.ts";
+import { ask, onDrop, pick, saveAs } from "../service/client.ts";
+import type { SessionInfo } from "../service/types.ts";
 import { record } from "../state/laps.ts";
 import {
   attempt,
+  compareSessions,
   deleteSessions,
-  describe,
   importFiles,
   notify,
   open,
@@ -23,11 +26,7 @@ import {
   useText,
 } from "../state/studio.ts";
 import { useLook } from "../tiles/hooks.ts";
-import { CloudCard } from "./cloud.tsx";
 import { clockText, dayText, trackName } from "./names.ts";
-import { ReceiverCard } from "./receiver.tsx";
-
-declare const __REPOSITORY__: string;
 
 /* The list. */
 
@@ -94,7 +93,18 @@ function EditSession({ session, onClose }: { session: SessionInfo; onClose: () =
           onKeyDown={(event) => event.key === "Enter" && save()}
         />
       </Field>
-      <Field label={words.library.vehicle}>
+      <div className="field">
+        <div className="row">
+          <span className="grow">{words.library.vehicle}</span>
+          <button
+            type="button"
+            className="tile-chip"
+            onClick={() => openVehiclesDialog(vehicle || null)}
+          >
+            <Icon name="plus" size={11} />
+            <span>{words.vehicles.manage}</span>
+          </button>
+        </div>
         <select
           className="input"
           value={vehicle}
@@ -107,7 +117,7 @@ function EditSession({ session, onClose }: { session: SessionInfo; onClose: () =
             </option>
           ))}
         </select>
-      </Field>
+      </div>
       <Field label={words.library.notes}>
         <textarea
           className="input"
@@ -154,14 +164,17 @@ function Group({
   sessions: SessionInfo[];
   marked: Set<string>;
   focusedId: string | null;
-  mark: (id: string, more: boolean) => void;
+  mark: (id: string) => void;
   edit: (session: SessionInfo) => void;
 }) {
   const words = useText();
   const speed = useLook("speed");
+  const vehicles = useStudio((state) => state.vehicles);
+  const vehicleNames = useMemo(() => new Map(vehicles.map((it) => [it.id, it.name])), [vehicles]);
   const first = sessions[0];
   const fastest = record(sessions);
   if (!first) return null;
+  const dayDistance = sessions.reduce((sum, it) => sum + (it.distance ?? 0), 0);
   const menu = (at: Parameters<typeof openMenu>[0], session: SessionInfo) => {
     const ids = marked.has(session.id) ? [...marked] : [session.id];
     const remove = async () => {
@@ -171,7 +184,7 @@ function Group({
     };
     const others = session.cars.length > 1 && ids.length === 1;
     openMenu(at, [
-      { text: words.workbook.rename, off: ids.length > 1, do: () => edit(session) },
+      { text: words.library.editSession, off: ids.length > 1, do: () => edit(session) },
       ...(others ? [{ text: `${words.library.addCar}…`, do: () => void addCar(session) }] : []),
       { text: words.library.export, do: () => void exportSessions(ids) },
       "line",
@@ -183,11 +196,17 @@ function Group({
       <header>
         <h2>{trackName(first.track)}</h2>
         <span className="quiet">{dayText(first.created)}</span>
+        <span className="grow" />
+        <span className="quiet wide-only">
+          {sessions.length} {words.library.sessionsCount}
+          {dayDistance > 0 ? ` · ${kilometres(dayDistance)}` : ""}
+        </span>
       </header>
       <table>
         <thead>
           <tr>
-            <th>{words.library.start}</th>
+            <th className="col-check" />
+            <th className="left">{words.library.start}</th>
             <th>{words.common.laps}</th>
             <th>{words.library.best}</th>
             <th className="left">{words.library.lapTimes}</th>
@@ -200,15 +219,17 @@ function Group({
         <tbody>
           {sessions.map((it) => {
             const best = it.laps.length > 0 ? Math.min(...it.laps) : null;
+            const checked = marked.has(it.id);
+            const vehicleName = it.vehicle ? vehicleNames.get(it.vehicle) : undefined;
             return (
               <tr
                 key={it.id}
                 data-session={it.id}
                 data-focused={focusedId === it.id || undefined}
-                aria-selected={marked.has(it.id)}
+                aria-selected={checked}
                 onPointerEnter={() => ahead.session(it.id)}
                 onClick={(event) => {
-                  if (event.ctrlKey || event.metaKey) mark(it.id, true);
+                  if (event.ctrlKey || event.metaKey) mark(it.id);
                   else void open(it.id);
                 }}
                 onContextMenu={(event) => {
@@ -216,12 +237,27 @@ function Group({
                   menu(event, it);
                 }}
               >
+                <td className="col-check">
+                  <button
+                    type="button"
+                    className={checked ? "row-check on" : "row-check"}
+                    aria-label={words.shortcuts.selectItem}
+                    aria-pressed={checked}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      mark(it.id);
+                    }}
+                  >
+                    {checked && <Icon name="check" size={11} />}
+                  </button>
+                </td>
                 <td>
                   <span className="name">
                     <b className="figure">{clockText(it.created)}</b>
                     <span>{it.name}</span>
+                    {vehicleName && <span className="vehicle-tag">{vehicleName}</span>}
                     {it.simulated && <span className="tag">{words.library.simulated}</span>}
-                    <span className="quiet">{it.notes.split("\n")[0]?.slice(0, 60)}</span>
+                    <span className="quiet wide-only">{it.notes.split("\n")[0]?.slice(0, 60)}</span>
                   </span>
                 </td>
                 <td className="figure">{it.laps.length || "–"}</td>
@@ -263,307 +299,43 @@ function Group({
   );
 }
 
-function Chips({
-  title,
+function FilterDropdown({
+  label,
   options,
   value,
   onChange,
 }: {
-  title: string;
+  label: string;
   options: [string, string][];
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
   const words = useText();
   if (options.length < 2) return null;
+  const activeName = value ? options.find(([id]) => id === value)?.[1] : undefined;
   return (
-    <>
-      <span className="label">{title}</span>
-      <div className="chips">
-        <button type="button" aria-pressed={value === null} onClick={() => onChange(null)}>
-          {words.library.all}
-        </button>
-        {options.map(([id, name]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={value === id}
-            onClick={() => onChange(value === id ? null : id)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function Filters({
-  sessions,
-  filter,
-  onChange,
-}: {
-  sessions: SessionInfo[];
-  filter: Filter;
-  onChange: (filter: Filter) => void;
-}) {
-  const words = useText();
-  const vehicles = useStudio((state) => state.vehicles);
-  const tracks = [...new Set(sessions.flatMap((it) => it.track ?? []))];
-  const used = vehicles.filter((it) => sessions.some((session) => session.vehicle === it.id));
-  const years = [...new Set(sessions.map(yearOf))].sort().reverse();
-  return (
-    <aside className="panel">
-      <div>
-        <h2>{words.screens.library}</h2>
-        <p className="quiet">
-          {sessions.length} ·{" "}
-          {kilometres(sessions.reduce((sum, it) => sum + (it.distance ?? 0), 0))}
-        </p>
-      </div>
-      <div className="search-box">
-        <input
-          className="input"
-          type="search"
-          data-search="true"
-          placeholder={words.common.search}
-          aria-label={words.common.search}
-          value={filter.words}
-          onChange={(event) => onChange({ ...filter, words: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              if (filter.words) onChange({ ...filter, words: "" });
-              else event.currentTarget.blur();
-            }
-          }}
-        />
-        {!filter.words && <kbd className="search-kbd">/</kbd>}
-      </div>
-      <Chips
-        title={words.library.track}
-        options={tracks.map((it) => [it, trackName(it)])}
-        value={filter.track}
-        onChange={(track) => onChange({ ...filter, track })}
-      />
-      <Chips
-        title={words.library.vehicle}
-        options={used.map((it) => [it.id, it.name])}
-        value={filter.vehicle}
-        onChange={(vehicle) => onChange({ ...filter, vehicle })}
-      />
-      <Chips
-        title={words.library.year}
-        options={years.map((it) => [it, it])}
-        value={filter.year}
-        onChange={(year) => onChange({ ...filter, year })}
-      />
-    </aside>
-  );
-}
-
-/* Devices. */
-
-function DeviceCard({ device }: { device: DeviceInfo }) {
-  const words = useText();
-  const code = useStudio((state) => (state.code?.name === device.name ? state.code.code : null));
-  const progress = useStudio((state) =>
-    state.progress?.name === device.name ? state.progress.progress : null,
-  );
-  const [recordings, setRecordings] = useState<RemoteInfo[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const { name, known, near } = device;
-
-  const work = async (what: () => Promise<unknown>, mayBeAway = false) => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await what();
-    } catch (error) {
-      const reason = reasonOf(error);
-      const away = reason.kind === "device" && reason.detail === "unreachable";
-      if (!(away && mayBeAway)) setProblem(describe(reason));
-    }
-    setBusy(false);
-    useStudio.setState({ code: null, progress: null });
-  };
-  const look = async () => setRecordings(await ask({ do: "list_recordings", name }));
-  // One that does not announce itself may still answer.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: when it comes or goes
-  useEffect(() => {
-    if (!near) setRecordings(null);
-    if (known) void work(look, !near);
-  }, [known, near]);
-
-  const fresh = (recordings ?? []).filter((it) => it.missing > 0);
-  const copy = (ids: string[]) =>
-    work(async () => {
-      await ask({ do: "copy_recordings", name, ids });
-      await look();
-    });
-  const size = fresh.reduce((sum, it) => sum + it.missing, 0);
-  return (
-    <div className="card">
-      <div className="row">
-        <div className="grow" style={{ minWidth: 0 }}>
-          <h3>{name}</h3>
-          <span className="quiet">
-            {near || recordings ? words.devices.here : words.devices.far}
-          </span>
-        </div>
-        {known && (
-          <button
-            type="button"
-            className="button plain"
-            aria-label={words.devices.forget}
-            onClick={(event) =>
-              openMenu(event.currentTarget, [
-                ...(recordings ?? []).slice(0, 30).map((it) => ({
-                  text: `${dayText(it.created)} ${clockText(it.created)} · ${lapTime(it.best)}`,
-                  key: it.missing > 0 ? bytes(it.missing) : words.devices.copied,
-                  off: busy || it.missing === 0,
-                  do: () => void copy([it.id]),
-                })),
-                "line",
-                {
-                  text: words.devices.forget,
-                  do: () => void attempt(ask({ do: "forget_device", name })),
-                },
-              ])
-            }
-          >
-            <Icon name="more" size={16} />
-          </button>
-        )}
-      </div>
-      {code && (
-        <>
-          <div className="code">{`${code.slice(0, 3)} ${code.slice(3)}`}</div>
-          <p className="quiet">{words.devices.code}</p>
-        </>
-      )}
-      {progress && (
-        <>
-          <div className="progress">
-            <i style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
-          </div>
-          <div className="row">
-            <span className="grow figure">
-              {bytes(progress.done)} / {bytes(progress.total)}
-            </span>
-            <button
-              type="button"
-              className="button plain"
-              onClick={() => void ask({ do: "stop_copy" })}
-            >
-              {words.devices.stop}
-            </button>
-          </div>
-        </>
-      )}
-      {problem && <p className="bad">{problem}</p>}
-      {!known && !code && (
-        <>
-          {!problem && <p className="quiet">{words.devices.pairHint}</p>}
-          <button
-            type="button"
-            className="button main"
-            disabled={busy}
-            onClick={() => {
-              const { address, protocol } = device;
-              void work(() => ask({ do: "pair_device", name, address, protocol }));
-            }}
-          >
-            {words.devices.pair}
-          </button>
-        </>
-      )}
-      {known && recordings && !progress && fresh.length === 0 && (
-        <span className="quiet">{words.devices.upToDate}</span>
-      )}
-      {known && fresh.length > 0 && !progress && (
-        <button
-          type="button"
-          className="button main"
-          disabled={busy}
-          onClick={() => void copy(fresh.map((it) => it.id))}
-        >
-          {words.devices.copyNew} · {fresh.length} · {bytes(size)}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Devices() {
-  const words = useText();
-  const devices = useStudio((state) => state.devices);
-  const kinds = useStudio((state) => state.catalog.devices);
-  useEffect(() => {
-    void ask({ do: "watch_devices", on: true }).catch(() => {});
-    return () => void ask({ do: "watch_devices", on: false }).catch(() => {});
-  }, []);
-  const addAddress = (address: string) => {
-    const kind = kinds[0];
-    if (!kind || !address.trim()) return;
-    const place = address.includes(":") ? address.trim() : `${address.trim()}:${kind.port}`;
-    const device = {
-      name: place,
-      address: place,
-      protocol: kind.protocol,
-      known: false,
-      near: true,
-    };
-    const rest = devices.filter((it) => it.name !== place);
-    useStudio.setState({ devices: [...rest, device] });
-  };
-  return (
-    <>
-      <span className="label">{words.devices.title}</span>
-      {devices.map((it) => (
-        <DeviceCard key={it.name} device={it} />
-      ))}
-      {devices.length === 0 && <p className="quiet">{words.devices.none}</p>}
-      <TextInput value="" placeholder={words.devices.address} onCommit={addAddress} />
-      <ReceiverCard />
-    </>
-  );
-}
-
-function Sources() {
-  const words = useText();
-  const inBrowser = useStudio((state) => state.folder === null);
-  const extensions = useStudio((state) => state.extensions);
-  const choose = async (folder: boolean) =>
-    importFiles(await pick(folder ? { folder } : { extensions }));
-  return (
-    <aside className="panel">
-      {!inBrowser && <Devices />}
-      <CloudCard />
-      <span className="label">{words.library.import}</span>
-      <div className="dropzone">
-        <span>{words.library.drop}</span>
-        <button type="button" className="button" onClick={() => void choose(false)}>
-          {words.library.choose}
-        </button>
-        <button type="button" className="button" onClick={() => void choose(true)}>
-          {words.library.chooseFolder}
-        </button>
-      </div>
-      {inBrowser && (
-        <>
-          <p className="quiet">{words.browser.app}</p>
-          <button
-            type="button"
-            className="button"
-            onClick={() => void attempt(browse(`${__REPOSITORY__}/releases`))}
-          >
-            {words.browser.getApp}
-          </button>
-        </>
-      )}
-    </aside>
+    <button
+      type="button"
+      className={value ? "filter-pill active" : "filter-pill"}
+      onClick={(event) =>
+        openMenu(event.currentTarget, [
+          {
+            text: words.library.all,
+            colour: value === null ? "var(--accent)" : undefined,
+            do: () => onChange(null),
+          },
+          "line",
+          ...options.map(([id, name]) => ({
+            text: name,
+            colour: value === id ? "var(--accent)" : undefined,
+            do: () => onChange(id),
+          })),
+        ])
+      }
+    >
+      <span>{activeName ? `${label}: ${activeName}` : label}</span>
+      <Icon name="down" size={12} />
+    </button>
   );
 }
 
@@ -571,14 +343,24 @@ export function LibraryScreen() {
   const words = useText();
   const byId = useStudio((state) => state.sessions);
   const tracks = useStudio((state) => state.tracks);
+  const vehicles = useStudio((state) => state.vehicles);
   const extensions = useStudio((state) => state.extensions);
+  const cloud = useStudio((state) => state.cloud);
+  const inBrowser = useStudio((state) => state.folder === null);
+  const online = useStudio(
+    (state) =>
+      state.devices.some((it) => it.near) ||
+      Boolean(state.receiver?.device) ||
+      state.cloud?.account != null,
+  );
   const [filter, setFilter] = useState(NO_FILTER);
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const alike = useStudio((state) => state.alike);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [edited, setEdited] = useState<SessionInfo | null>(null);
   const [over, setOver] = useState(false);
-  const inBrowser = useStudio((state) => state.folder === null);
+
+  useDeviceWatch(!inBrowser);
 
   useEffect(
     () =>
@@ -595,6 +377,30 @@ export function LibraryScreen() {
   const twice = marked.size > 0 && [...marked].every((it) => alike.includes(it));
 
   const sessions = useMemo(() => Object.values(byId), [byId]);
+  const totalDistance = useMemo(
+    () => sessions.reduce((sum, it) => sum + (it.distance ?? 0), 0),
+    [sessions],
+  );
+  const trackOptions = useMemo<[string, string][]>(() => {
+    const ids = [...new Set(sessions.flatMap((it) => it.track ?? []))];
+    return ids.map((id) => [id, tracks[id]?.name || words.tracks.unnamed]);
+  }, [sessions, tracks, words.tracks.unnamed]);
+  const vehicleOptions = useMemo<[string, string][]>(
+    () =>
+      vehicles
+        .filter((it) => sessions.some((session) => session.vehicle === it.id))
+        .map((it) => [it.id, it.name]),
+    [vehicles, sessions],
+  );
+  const yearOptions = useMemo<[string, string][]>(
+    () =>
+      [...new Set(sessions.map(yearOf))]
+        .sort()
+        .reverse()
+        .map((y) => [y, y]),
+    [sessions],
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: names of tracks can be searched
   const groups = useMemo(() => {
     const wanted = filter.words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -678,20 +484,136 @@ export function LibraryScreen() {
       setMarked(new Set());
     }
   };
+
   const example = async () => {
     const id = await attempt(ask({ do: "add_example" }));
-    if (id) notify(words.common.done);
+    if (id) void open(id);
   };
+
+  const chooseImport = (folder: boolean) =>
+    void pick(folder ? { folder } : { extensions }).then((paths) => importFiles(paths));
+
+  const pairMarked = marked.size === 2 ? [...marked].flatMap((id) => byId[id] ?? []) : [];
+  const [firstPair, secondPair] = pairMarked;
+  const canCompare =
+    firstPair !== undefined &&
+    secondPair !== undefined &&
+    firstPair.track !== null &&
+    firstPair.track === secondPair.track &&
+    firstPair.laps.length > 0 &&
+    secondPair.laps.length > 0;
+  const compareReason =
+    firstPair && secondPair
+      ? firstPair.track !== secondPair.track || firstPair.track === null
+        ? words.errors.other_track
+        : words.tile.noLaps
+      : undefined;
+  const runCompare = () => {
+    if (!firstPair || !secondPair || !canCompare) return;
+    const [primary, ref] =
+      firstPair.created >= secondPair.created ? [firstPair, secondPair] : [secondPair, firstPair];
+    void compareSessions(primary.id, ref.id);
+  };
+
   return (
-    <div className={over ? "library dropping" : "library"}>
-      <Filters sessions={sessions} filter={filter} onChange={setFilter} />
+    <div className={over ? "library-page dropping" : "library-page"}>
+      <div className="library-bar">
+        <div className="search-box library-search">
+          <input
+            className="input"
+            type="search"
+            data-search="true"
+            placeholder={words.common.search}
+            aria-label={words.common.search}
+            value={filter.words}
+            onChange={(event) => setFilter({ ...filter, words: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                if (filter.words) setFilter({ ...filter, words: "" });
+                else event.currentTarget.blur();
+              }
+            }}
+          />
+          {!filter.words && <kbd className="search-kbd">/</kbd>}
+        </div>
+        <FilterDropdown
+          label={words.library.track}
+          options={trackOptions}
+          value={filter.track}
+          onChange={(track) => setFilter({ ...filter, track })}
+        />
+        <FilterDropdown
+          label={words.library.vehicle}
+          options={vehicleOptions}
+          value={filter.vehicle}
+          onChange={(vehicle) => setFilter({ ...filter, vehicle })}
+        />
+        <FilterDropdown
+          label={words.library.year}
+          options={yearOptions}
+          value={filter.year}
+          onChange={(year) => setFilter({ ...filter, year })}
+        />
+        {filtered && (
+          <button
+            type="button"
+            className="button plain"
+            aria-label={words.common.reset}
+            onClick={() => setFilter(NO_FILTER)}
+          >
+            <Icon name="close" size={14} />
+            <span className="wide-only">{words.common.reset}</span>
+          </button>
+        )}
+        <span className="grow" />
+        {sessions.length > 0 && (
+          <span className="quiet wide-only" style={{ whiteSpace: "nowrap" }}>
+            {sessions.length} · {kilometres(totalDistance)}
+          </span>
+        )}
+        <div className="library-actions">
+          <button
+            type="button"
+            className="button"
+            onClick={(event) =>
+              openMenu(event.currentTarget, [
+                { text: words.library.choose, do: () => chooseImport(false) },
+                { text: words.library.chooseFolder, do: () => chooseImport(true) },
+              ])
+            }
+          >
+            <Icon name="upload" size={14} />
+            <span>{words.library.import}</span>
+          </button>
+          {(!inBrowser || cloud !== null) && (
+            <button type="button" className="button" onClick={openSyncDrawer}>
+              <i className={online ? "dot-online" : "dot-idle"} />
+              <span>{words.view.sync}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="groups">
+        {over && <div className="drop-banner">{words.library.drop}</div>}
         {marked.size > 0 && (
           <div className="selection-bar">
             <span className="grow">
               <b className="figure">{marked.size}</b>{" "}
               {twice ? words.library.alike : words.library.selected}
             </span>
+            {marked.size === 2 && (
+              <button
+                type="button"
+                className="button main"
+                disabled={!canCompare}
+                title={canCompare ? undefined : compareReason}
+                onClick={runCompare}
+              >
+                {words.library.compare}
+              </button>
+            )}
             <button
               type="button"
               className="button"
@@ -726,16 +648,58 @@ export function LibraryScreen() {
           </div>
         )}
         {sessions.length === 0 && (
-          <div className="empty">
-            <h2>{words.library.empty}</h2>
-            <span>{inBrowser ? words.browser.empty : words.library.emptyHint}</span>
-            <button type="button" className="button main" onClick={() => void example()}>
-              {words.library.example}
-            </button>
+          <div className="welcome">
+            <h2>{words.library.welcomeTitle}</h2>
+            <p className="quiet">{inBrowser ? words.browser.empty : words.library.emptyHint}</p>
+            <div className="welcome-grid">
+              <div className="welcome-card">
+                <span className="wizard-card-icon">
+                  <Icon name="laps" size={18} />
+                </span>
+                <h3>{words.library.example}</h3>
+                <p className="quiet">{words.library.welcomeExampleDesc}</p>
+                <button type="button" className="button main" onClick={() => void example()}>
+                  {words.library.example}
+                </button>
+              </div>
+              <div className="welcome-card">
+                <span className="wizard-card-icon">
+                  <Icon name="upload" size={18} />
+                </span>
+                <h3>{words.library.import}</h3>
+                <p className="quiet">{words.library.welcomeImportDesc}</p>
+                <div className="row" style={{ flexWrap: "wrap" }}>
+                  <button type="button" className="button" onClick={() => chooseImport(false)}>
+                    {words.library.choose}
+                  </button>
+                  <button type="button" className="button" onClick={() => chooseImport(true)}>
+                    {words.library.chooseFolder}
+                  </button>
+                </div>
+              </div>
+              {(!inBrowser || cloud !== null) && (
+                <div className="welcome-card">
+                  <span className="wizard-card-icon">
+                    <Icon name="sync" size={18} />
+                  </span>
+                  <h3>{inBrowser ? words.view.sync : words.devices.connectWizard}</h3>
+                  <p className="quiet">{words.library.welcomeConnectDesc}</p>
+                  <div className="row" style={{ flexWrap: "wrap" }}>
+                    {!inBrowser && (
+                      <button type="button" className="button" onClick={openConnectWizard}>
+                        {words.devices.connectWizard}
+                      </button>
+                    )}
+                    <button type="button" className="button" onClick={openSyncDrawer}>
+                      {words.library.syncDrawer}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
-      <Sources />
       {edited && <EditSession session={edited} onClose={() => setEdited(null)} />}
     </div>
   );

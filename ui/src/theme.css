@@ -6,19 +6,23 @@
 
 :root {
   color-scheme: dark;
-  --ground: #0b0b0c;
-  --surface: #131315;
-  --raised: #1a1a1d;
-  --line: #28282c;
+  --ground: #09090b;
+  --canvas: #0d0d10;
+  --surface: #131317;
+  --raised: #1b1b21;
+  --hover: #23232b;
+  --line: #272730;
+  --line-soft: rgb(255 255 255 / 7%);
   --text: #ededef;
   --soft: #c4c4ca;
   --muted: #8e8e97;
   --accent: #ff6a2b;
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
   --on-accent: #0b0b0c;
   --bad: #ff5a5f;
   --good: #35d48a;
-  --plot: #0e0e10;
-  --grid: #1f1f23;
+  --plot: #0e0e12;
+  --grid: #1e1e26;
   --shadow: 0 14px 36px rgb(0 0 0 / 48%);
   --shadow-sm: 0 8px 22px rgb(0 0 0 / 38%);
   /* The reference, then the laps against it. */
@@ -38,19 +42,23 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --ground: #ecece9;
+  --ground: #e8e8e4;
+  --canvas: #efefe9;
   --surface: #ffffff;
-  --raised: #f1f1ee;
-  --line: #dcdcd7;
+  --raised: #f4f4f0;
+  --hover: #eaeae4;
+  --line: #d6d6ce;
+  --line-soft: rgb(0 0 0 / 7%);
   --text: #121214;
   --soft: #3b3b40;
   --muted: #66666d;
   --accent: #cf4410;
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
   --on-accent: #ffffff;
   --bad: #c62828;
   --good: #11803f;
-  --plot: #fafaf8;
-  --grid: #e6e6e1;
+  --plot: #fafaf7;
+  --grid: #e8e8e2;
   --shadow: 0 12px 32px rgb(0 0 0 / 13%), 0 2px 6px rgb(0 0 0 / 7%);
   --shadow-sm: 0 6px 18px rgb(0 0 0 / 12%), 0 1px 4px rgb(0 0 0 / 6%);
   --lap-0: #7c3aed;

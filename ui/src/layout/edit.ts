@@ -1,6 +1,12 @@
 import { Signal } from "../plot/signal.ts";
 import { currentWorkbook, saveWorkbook, text, useStudio } from "../state/studio.ts";
-import { defaultWorkbook, type Sheet, type Workbook } from "../state/workbook.ts";
+import {
+  defaultWorkbook,
+  type Sheet,
+  type SheetTemplateId,
+  sheetTemplateLayout,
+  type Workbook,
+} from "../state/workbook.ts";
 import { kindOf } from "../tiles/registry.ts";
 import { configure, insert, type Node, newId, remove, type Side, tile, tiles } from "./tree.ts";
 
@@ -110,6 +116,23 @@ export function addSheet(copy?: Sheet) {
     : { id, name: names.sheets.new, layout: null };
   change({ ...book, sheets: [...book.sheets, sheet] });
   useStudio.setState({ sheet: id, editing: true, selected: null });
+}
+
+export function addSheetFromTemplate(name: string, template: SheetTemplateId) {
+  const book = now();
+  const id = newId();
+  const sheet: Sheet = {
+    id,
+    name: name.trim() || text().sheets.new,
+    layout: sheetTemplateLayout(template),
+  };
+  change({ ...book, sheets: [...book.sheets, sheet] });
+  useStudio.setState({
+    sheet: id,
+    editing: template === "blank",
+    selected: null,
+    maximized: null,
+  });
 }
 
 export function renameSheet(id: string, name: string) {

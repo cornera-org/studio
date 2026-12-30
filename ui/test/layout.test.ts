@@ -11,6 +11,7 @@ import {
   type Tile,
   tiles,
 } from "../src/layout/tree.ts";
+import { SHEET_TEMPLATES, sheetTemplateLayout } from "../src/state/workbook.ts";
 
 const tile = (id: string): Tile => ({ id, type: id, settings: {} });
 const names = (node: Parameters<typeof tiles>[0]) => tiles(node).map((it) => it.id);
@@ -48,4 +49,20 @@ test("changes make a new tree and leave the old one", () => {
   expect(tiles(old).find((it) => it.id === "b")?.settings).toEqual({});
   const sized = resize(old, old.id, [1, 3]);
   expect(isSplit(sized) && sized.sizes).toEqual([1, 3]);
+});
+
+test("sheet templates produce fresh tile trees and blank returns null", () => {
+  for (const id of SHEET_TEMPLATES) {
+    const first = sheetTemplateLayout(id);
+    if (id === "blank") {
+      expect(first).toBeNull();
+      continue;
+    }
+    expect(first).not.toBeNull();
+    const second = sheetTemplateLayout(id);
+    const firstIds = tiles(first).map((it) => it.id);
+    const secondIds = tiles(second).map((it) => it.id);
+    expect(firstIds.length).toBeGreaterThan(0);
+    expect(firstIds.some((it) => secondIds.includes(it))).toBe(false);
+  }
 });

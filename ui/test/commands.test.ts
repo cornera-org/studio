@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { clearChord, onKey, stepSheet, toggleSidebar, toggleTheme } from "../src/commands.ts";
 import { en } from "../src/i18n/en.ts";
-import { historyState, redo, setLayout, undo } from "../src/layout/edit.ts";
+import { addSheetFromTemplate, historyState, redo, setLayout, undo } from "../src/layout/edit.ts";
 import { isSplit, tile } from "../src/layout/tree.ts";
 import { Line } from "../src/plot/line.ts";
 import {
@@ -14,7 +14,7 @@ import {
   showPart,
 } from "../src/state/moves.ts";
 import { advancePlace, distanceAtTime } from "../src/state/playback.ts";
-import { cursor, range, useStudio } from "../src/state/studio.ts";
+import { compareSessions, cursor, range, useStudio } from "../src/state/studio.ts";
 import { defaultWorkbook } from "../src/state/workbook.ts";
 
 function fire(key: string, init: Partial<KeyboardEvent> = {}) {
@@ -232,4 +232,67 @@ test("playback helpers interpolate distance from lap time and wrap at view end",
   });
   showPart(200, 600);
   expect(canZoomBack.get()).toBe(true);
+});
+
+test("addSheetFromTemplate creates preset and blank sheets and supports undo", () => {
+  const initialCount = useStudio.getState().workbooks[0]?.sheets.length ?? 0;
+  addSheetFromTemplate("My Corners", "corners");
+  const withPreset = useStudio.getState();
+  expect(withPreset.workbooks[0]?.sheets.length).toBe(initialCount + 1);
+  const preset = withPreset.workbooks[0]?.sheets.find((it) => it.id === withPreset.sheet);
+  expect(preset?.name).toBe("My Corners");
+  expect(preset?.layout).not.toBeNull();
+  expect(withPreset.editing).toBe(false);
+
+  addSheetFromTemplate("Scratch", "blank");
+  const withBlank = useStudio.getState();
+  expect(withBlank.workbooks[0]?.sheets.length).toBe(initialCount + 2);
+  const blank = withBlank.workbooks[0]?.sheets.find((it) => it.id === withBlank.sheet);
+  expect(blank?.name).toBe("Scratch");
+  expect(blank?.layout).toBeNull();
+  expect(withBlank.editing).toBe(true);
+
+  undo();
+  expect(useStudio.getState().workbooks[0]?.sheets.length).toBe(initialCount + 1);
+  undo();
+  expect(useStudio.getState().workbooks[0]?.sheets.length).toBe(initialCount);
+});
+
+test("compareSessions opens primary best lap against reference best lap", async () => {
+  useStudio.setState({
+    details: {
+      a: {
+        id: "a",
+        length: 2000,
+        end: 180,
+        laps: [
+          { number: 1, start: 0, end: 95, sectors: [] },
+          { number: 2, start: 95, end: 180, sectors: [] },
+        ],
+        channels: [],
+        mistakes: [],
+        track: null,
+        origin: null,
+      },
+      b: {
+        id: "b",
+        length: 2000,
+        end: 190,
+        laps: [
+          { number: 1, start: 0, end: 90, sectors: [] },
+          { number: 2, start: 90, end: 190, sectors: [] },
+        ],
+        channels: [],
+        mistakes: [],
+        track: null,
+        origin: null,
+      },
+    } as never,
+  });
+  await compareSessions("a", "b");
+  const state = useStudio.getState();
+  expect(state.screen).toBe("laps");
+  expect(state.session).toBe("a");
+  expect(state.laps).toEqual([{ session: "a", lap: 2 }]);
+  expect(state.reference).toEqual({ session: "b", lap: 1 });
 });

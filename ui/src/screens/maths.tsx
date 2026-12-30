@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasOverlay, typing } from "../commands.ts";
 import { decimalsFor, number } from "../i18n/format.ts";
-import { problemText } from "../i18n/index.ts";
+import { channelName, problemText } from "../i18n/index.ts";
 import { newId } from "../layout/tree.ts";
 import { askSure, askText } from "../parts/ask.tsx";
 import { NumberInput, TextInput } from "../parts/fields.tsx";
+import { FormulaWizardLayer, openFormulaWizard } from "../parts/formula-wizard.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { MAC } from "../parts/shortcuts.tsx";
+import { openVehiclesDialog } from "../parts/vehicles-dialog.tsx";
 import { colours, FONT, lapColour } from "../plot/colours.ts";
 import { trace } from "../plot/draw.ts";
 import { niceRange } from "../plot/scale.ts";
@@ -15,6 +17,7 @@ import { ask, reasonOf } from "../service/client.ts";
 import type { ChannelInfo, Constant, Formula, Mistake, Vehicle } from "../service/types.ts";
 import {
   deleteVehicle,
+  languageOf,
   saveFormulas,
   saveVehicle,
   shownLaps,
@@ -101,13 +104,34 @@ function Preview({ formula, unit }: { formula: string; unit: string }) {
 function Editor({ formula }: { formula: Formula }) {
   const words = useText();
   const functions = useStudio((state) => state.functions);
+  const catalog = useStudio((state) => state.catalog);
+  const language = useStudio(languageOf);
   const shown = useStudio(shownLaps);
   const session = shown[0]?.session ?? null;
+  const sessionChannels = useStudio((state) =>
+    session ? state.details[session]?.channels : undefined,
+  );
+  const vehicleConstants = useStudio((state) => {
+    const vehicleId = session ? state.sessions[session]?.vehicle : null;
+    return vehicleId ? state.vehicles.find((it) => it.id === vehicleId)?.constants : undefined;
+  });
   const [draft, setDraft] = useState(formula.text);
   const [name, setName] = useState(formula.name);
   const field = useRef<HTMLTextAreaElement>(null);
   const verdict = useVerdict(session, formulaName(name), draft);
   const changed = draft !== formula.text || formulaName(name) !== formula.name;
+
+  const insertToken = (token: string) => {
+    const area = field.current;
+    if (!area) return;
+    const { selectionStart: from, selectionEnd: to } = area;
+    setDraft(`${draft.slice(0, from)}${token}${draft.slice(to)}`);
+    requestAnimationFrame(() => {
+      area.focus();
+      const caret = from + token.length;
+      area.setSelectionRange(caret, caret);
+    });
+  };
 
   const save = async () => {
     const { formulas } = useStudio.getState();
@@ -218,6 +242,34 @@ function Editor({ formula }: { formula: Formula }) {
       <div className="plotbox wide">
         {verdict && "good" in verdict && <Preview formula={draft} unit={verdict.good.unit} />}
       </div>
+      {(sessionChannels?.length || vehicleConstants?.length) && (
+        <>
+          <span className="label">{words.maths.channels}</span>
+          <div className="functions channels-chips wide">
+            {(sessionChannels ?? []).map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                title={`${channelName(catalog, ch.id, language, ch.name)}${ch.unit ? ` (${ch.unit})` : ""}`}
+                onClick={() => insertToken(ch.id)}
+              >
+                {ch.id}
+              </button>
+            ))}
+            {(vehicleConstants ?? []).map((c) => (
+              <button
+                key={`const/${c.name}`}
+                type="button"
+                className="const-chip"
+                title={`${c.value} ${c.unit}`.trim()}
+                onClick={() => insertToken(c.name)}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <span className="label">{words.maths.functions}</span>
       <div className="functions wide">
         {functions.map(([it, wanted]) => (
@@ -346,15 +398,8 @@ export function MathsScreen() {
     setChosen(name);
     setVehicle(null);
   }, []);
-  const add = useCallback(async () => {
-    const { maths, common } = text();
-    const name = formulaName((await askText(maths.add, "", common.add)) ?? "");
-    if (!name) return;
-    const current = useStudio.getState().formulas;
-    if (!current.some((it) => it.name === name)) {
-      await saveFormulas([...current, { name, text: "speed" }]);
-    }
-    select(name);
+  const add = useCallback(() => {
+    openFormulaWizard(select);
   }, [select]);
   useEffect(() => {
     const onMathsKey = (event: KeyboardEvent) => {
@@ -363,7 +408,7 @@ export function MathsScreen() {
       }
       if (event.key.toLowerCase() === "n") {
         event.preventDefault();
-        void add();
+        add();
       }
     };
     window.addEventListener("keydown", onMathsKey);
@@ -394,10 +439,15 @@ export function MathsScreen() {
             </button>
           ))}
         </div>
-        <button type="button" className="button" onClick={() => void add()}>
+        <button type="button" className="button" onClick={add}>
           <Icon name="plus" size={14} /> {words.maths.add}
         </button>
-        <span className="label">{words.settings.vehicles}</span>
+        <div className="row" style={{ marginTop: 6 }}>
+          <span className="label grow">{words.settings.vehicles}</span>
+          <button type="button" className="tile-chip" onClick={() => openVehiclesDialog(vehicle)}>
+            {words.vehicles.manage}
+          </button>
+        </div>
         <div className="list">
           {vehicles.map((it) => (
             <button
@@ -420,6 +470,7 @@ export function MathsScreen() {
       ) : (
         formula && <Editor key={`${formula.name}/${formula.text}`} formula={formula} />
       )}
+      <FormulaWizardLayer />
     </div>
   );
 }

@@ -177,10 +177,20 @@ export const histogram = kind<HistogramSettings>({
       </>
     );
   },
-  Subtitle({ settings }) {
+  Subtitle({ settings, configure }) {
     const look = useLook(settings.channel);
+    const pick = async () => {
+      const channel = await chooseChannel();
+      if (channel) configure({ channel });
+    };
     return (
-      <span className="quiet">{[look.name, settings.condition].filter(Boolean).join(" · ")}</span>
+      <>
+        <button type="button" className="tile-chip" onClick={() => void pick()}>
+          <span>{look.name}</span>
+          <Icon name="down" size={11} />
+        </button>
+        {settings.condition && <span className="quiet">{settings.condition}</span>}
+      </>
     );
   },
   legend: true,
@@ -385,11 +395,23 @@ export const scatter = kind<ScatterSettings>({
       </>
     );
   },
-  Subtitle({ settings }) {
+  Subtitle({ settings, configure }) {
     const [x, y] = useLooks([settings.x, settings.y]);
+    const pick = async (axis: "x" | "y") => {
+      const channel = await chooseChannel();
+      if (channel) configure(axis === "x" ? { x: channel } : { y: channel });
+    };
     return (
-      <span className="quiet">
-        {y?.name} / {x?.name}
+      <span className="row" style={{ gap: 4 }}>
+        <button type="button" className="tile-chip" onClick={() => void pick("y")}>
+          <span>{y?.name}</span>
+          <Icon name="down" size={11} />
+        </button>
+        <span className="quiet">/</span>
+        <button type="button" className="tile-chip" onClick={() => void pick("x")}>
+          <span>{x?.name}</span>
+          <Icon name="down" size={11} />
+        </button>
       </span>
     );
   },
@@ -480,6 +502,7 @@ function Values({ settings }: TileProps<ValuesSettings>) {
 export const values = kind<ValuesSettings>({
   icon: "values",
   settings: { channels: ["speed"] },
+  headerless: true,
   View: Values,
   Options({ settings, configure }) {
     const words = useText();

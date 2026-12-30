@@ -17,6 +17,10 @@ export interface TileKind<S> {
   Options?: ComponentType<TileProps<S>>;
   /** Behind its title. */
   Subtitle?: ComponentType<TileProps<S>>;
+  /** Right-aligned inline actions in the header outside edit mode. */
+  Actions?: ComponentType<TileProps<S>>;
+  /** Hide the tile header outside edit mode. */
+  headerless?: boolean;
   /** Tells apart the laps by colour in its title. */
   legend?: boolean;
   /** Channels that it needs, to have them ready, and whether over time. */

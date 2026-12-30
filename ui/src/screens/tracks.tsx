@@ -237,12 +237,35 @@ function Editor({ track }: { track: Track }) {
           </button>
         </div>
         <div className="places">
+          <div className="track-legend">
+            <span>
+              <i style={{ background: "var(--text)" }} />
+              {words.tracks.finish}
+            </span>
+            <span>
+              <i style={{ background: "var(--accent)" }} />
+              {words.tracks.corners}
+            </span>
+            <span>
+              <i style={{ background: "var(--lap-1)" }} />
+              {words.tracks.sectors}
+            </span>
+            <span>
+              <i style={{ background: "var(--good)" }} />
+              {words.tracks.selected}
+            </span>
+          </div>
           <span className="label">{words.tracks.corners}</span>
           <table>
             <tbody>
               {track.corners.map((corner, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: names change while people type
-                <tr key={index} className="clickable" onClick={() => setAt(corner.at)}>
+                <tr
+                  // biome-ignore lint/suspicious/noArrayIndexKey: names change while people type
+                  key={index}
+                  className="clickable"
+                  aria-selected={at !== null && Math.abs(at - corner.at) < 1}
+                  onClick={() => setAt(corner.at)}
+                >
                   <td>
                     <TextInput
                       value={corner.name}
@@ -283,8 +306,13 @@ function Editor({ track }: { track: Track }) {
           <table>
             <tbody>
               {track.sectors.map((sector, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: sectors are their numbers
-                <tr key={index} className="clickable" onClick={() => setAt(sector)}>
+                <tr
+                  // biome-ignore lint/suspicious/noArrayIndexKey: sectors are their numbers
+                  key={index}
+                  className="clickable"
+                  aria-selected={at !== null && Math.abs(at - sector) < 1}
+                  onClick={() => setAt(sector)}
+                >
                   <td>S{index + 1}</td>
                   <td>
                     <NumberInput

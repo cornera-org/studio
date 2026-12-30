@@ -318,6 +318,19 @@ export async function open(session: string) {
   show([{ session, lap: next?.number ?? best }]);
 }
 
+/** Opens two sessions side by side: primary's best lap against reference's best lap. */
+export async function compareSessions(primaryId: string, referenceId: string) {
+  set({ session: primaryId, screen: "laps", laps: [], reference: null, maximized: null });
+  const [primary, ref] = await Promise.all([attempt(load(primaryId)), attempt(load(referenceId))]);
+  if (!primary || get().session !== primaryId) return;
+  const ownBest = bestLap(primary);
+  const refBest = ref ? bestLap(ref) : null;
+  set({ reference: refBest !== null ? { session: referenceId, lap: refBest } : null });
+  show(
+    ownBest !== null ? [{ session: primaryId, lap: ownBest }] : [{ session: primaryId, lap: 0 }],
+  );
+}
+
 export function show(laps: LapRef[]) {
   // The laps of one track are as long as each other, so the view can stay.
   const whole = laps.some((it) => it.lap === 0);

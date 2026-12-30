@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { number, signed } from "../i18n/format.ts";
 import { Field } from "../parts/fields.tsx";
+import { Icon } from "../parts/icons.tsx";
+import { openMenu } from "../parts/menu.tsx";
 import { colours, FONT, lapColour, ramp } from "../plot/colours.ts";
 import { forget, nextFrame } from "../plot/frame.ts";
 import { paintGround } from "../plot/ground.ts";
@@ -455,12 +457,57 @@ function Subtitle({ settings, configure }: TileProps<MapSettings>) {
   const alone = useLaps().length < 2;
   const colour = useColour(settings, alone);
   const look = useLook(colour ?? "speed");
+  const speedLook = useLook("speed");
   return (
     <>
-      {colour && <span className="quiet">{look.name}</span>}
       <button
         type="button"
-        className="button plain toggle"
+        className={colour ? "tile-chip accent" : "tile-chip"}
+        onClick={(event) => {
+          openMenu(event.currentTarget, [
+            ...(!alone
+              ? [
+                  {
+                    text: words.tile.delta,
+                    colour: settings.colour === DELTA ? "var(--accent)" : undefined,
+                    do: () => configure({ colour: DELTA }),
+                  },
+                ]
+              : []),
+            {
+              text: speedLook.name,
+              colour: settings.colour === "speed" ? "var(--accent)" : undefined,
+              do: () => configure({ colour: "speed" }),
+            },
+            {
+              text: words.tile.plain,
+              colour: !settings.colour ? "var(--accent)" : undefined,
+              do: () => configure({ colour: undefined }),
+            },
+            {
+              text: words.tile.otherChannel,
+              do: () => void chooseChannel(true).then((ch) => ch && configure({ colour: ch })),
+            },
+            "line",
+            {
+              text: words.tile.cornerCircles,
+              colour: settings.corners ? "var(--accent)" : undefined,
+              do: () => configure({ corners: !settings.corners }),
+            },
+            {
+              text: words.tile.follow,
+              colour: settings.follow ? "var(--accent)" : undefined,
+              do: () => configure({ follow: !settings.follow }),
+            },
+          ]);
+        }}
+      >
+        <span>{colour ? look.name : words.tile.plain}</span>
+        <Icon name="down" size={11} />
+      </button>
+      <button
+        type="button"
+        className="tile-chip toggle"
         aria-pressed={settings.satellite ?? false}
         onClick={() => configure({ satellite: !settings.satellite })}
       >

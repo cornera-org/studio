@@ -1,9 +1,16 @@
-import { type ComponentType, useEffect, useRef } from "react";
-import { go, onKey, openPalette, openSheet, SCREEN_ORDER, toggleSidebar } from "./commands.ts";
+import { type ComponentType, useEffect, useRef, useState } from "react";
+import {
+  go,
+  onKey,
+  openPalette,
+  openSheet,
+  toggleExtrema,
+  toggleSidebar,
+  toggleTheme,
+} from "./commands.ts";
 import { lapTime, metres, signed } from "./i18n/format.ts";
 import {
   addSheet,
-  currentSheet,
   deleteSheet,
   historyState,
   moveSheet,
@@ -14,11 +21,15 @@ import {
 } from "./layout/edit.ts";
 import { newId } from "./layout/tree.ts";
 import { askSure, askText, QuestionLayer } from "./parts/ask.tsx";
-import { ChooserLayer } from "./parts/chooser.tsx";
+import { ChooserLayer, choose } from "./parts/chooser.tsx";
+import { ConnectWizardLayer } from "./parts/connect-wizard.tsx";
 import { Switch } from "./parts/fields.tsx";
 import { Icon, type IconName, Mark } from "./parts/icons.tsx";
 import { type MenuItem, MenuLayer, openMenu } from "./parts/menu.tsx";
+import { openSheetWizard, SheetWizardLayer } from "./parts/sheet-wizard.tsx";
 import { MAC, ShortcutsLayer, toggleShortcuts } from "./parts/shortcuts.tsx";
+import { SyncDrawerLayer, toggleSyncDrawer } from "./parts/sync-drawer.tsx";
+import { openVehiclesDialog, VehiclesDialogLayer } from "./parts/vehicles-dialog.tsx";
 import { refreshColours } from "./plot/colours.ts";
 import { forget, nextFrame } from "./plot/frame.ts";
 import { useSignal } from "./plot/signal.ts";
@@ -26,7 +37,7 @@ import { ChannelsScreen } from "./screens/channels.tsx";
 import { LapsScreen } from "./screens/laps.tsx";
 import { LibraryScreen } from "./screens/library.tsx";
 import { MathsScreen } from "./screens/maths.tsx";
-import { sessionTitle } from "./screens/names.ts";
+import { dayText, sessionTitle } from "./screens/names.ts";
 import { SettingsScreen } from "./screens/settings.tsx";
 import { TracksScreen } from "./screens/tracks.tsx";
 import { browse } from "./service/client.ts";
@@ -34,10 +45,13 @@ import {
   canZoomBack,
   datum,
   fit,
+  markDatum,
+  nextCorner,
   pin,
   pinned,
   setDatum,
   zoomBack,
+  zoomCorner,
   zoomDatum,
 } from "./state/moves.ts";
 import { cyclePlaybackRate, playbackRate, playing, togglePlayback } from "./state/playback.ts";
@@ -48,6 +62,7 @@ import {
   deleteWorkbook,
   dismissNotice,
   fitText,
+  open,
   range,
   type Screen,
   saveSettings,
@@ -124,11 +139,28 @@ function workbookMenu(): MenuItem[] {
   ];
 }
 
+function WorkbookButton() {
+  const words = useText();
+  const book = useStudio(currentWorkbook);
+  return (
+    <button
+      type="button"
+      className="button plain workbook-btn"
+      aria-label={words.workbook.title}
+      title={words.workbook.title}
+      onClick={(event) => openMenu(event.currentTarget, workbookMenu())}
+    >
+      <span className="workbook-name">{book.name}</span>
+      <Icon name="down" size={12} />
+    </button>
+  );
+}
+
 function SheetTabs() {
   const words = useText();
   const sheets = useStudio((state) => currentWorkbook(state).sheets);
   const sheet = useStudio((state) => state.sheet);
-  const open = sheets.find((it) => it.id === sheet) ?? sheets[0];
+  const openTab = sheets.find((it) => it.id === sheet) ?? sheets[0];
   return (
     <>
       <div className="tabs" role="tablist">
@@ -137,7 +169,7 @@ function SheetTabs() {
             key={it.id}
             type="button"
             role="tab"
-            aria-selected={it === open}
+            aria-selected={it === openTab}
             onClick={() => openSheet(it.id)}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -151,19 +183,259 @@ function SheetTabs() {
       <button
         type="button"
         className="button plain"
-        aria-label={words.workbook.title}
-        onClick={(event) => {
-          const current = currentSheet();
-          openMenu(event.currentTarget, [
-            { text: words.sheets.new, do: () => addSheet() },
-            ...(current ? [{ title: current.name }, ...sheetMenu(current), "line" as const] : []),
-            ...workbookMenu(),
-          ]);
-        }}
+        aria-label={words.sheets.new}
+        title={words.sheets.new}
+        onClick={openSheetWizard}
       >
         <Icon name="plus" size={16} />
       </button>
     </>
+  );
+}
+
+function CornerStepper() {
+  const words = useText();
+  const axis = useAxis();
+  const hasCorners = useStudio((state) => {
+    const corners = state.session ? state.details[state.session]?.track?.corners : undefined;
+    return (corners?.length ?? 0) > 0;
+  });
+  if (axis !== "distance" || !hasCorners) return null;
+  return (
+    <span className="corner-group wide-only">
+      <button
+        type="button"
+        className="button plain"
+        aria-label={words.view.prevCorner}
+        title={`${words.view.prevCorner} ([)`}
+        onClick={() => nextCorner(-1)}
+      >
+        <Icon name="prev" size={14} />
+      </button>
+      <button
+        type="button"
+        className="button plain"
+        aria-label={words.view.zoomCorner}
+        title={`${words.view.zoomCorner} (Z)`}
+        onClick={zoomCorner}
+      >
+        <Icon name="zoom" size={13} />
+      </button>
+      <button
+        type="button"
+        className="button plain"
+        aria-label={words.view.nextCorner}
+        title={`${words.view.nextCorner} (])`}
+        onClick={() => nextCorner(1)}
+      >
+        <Icon name="next" size={14} />
+      </button>
+    </span>
+  );
+}
+
+function DatumToggle() {
+  const words = useText();
+  const hasDatum = useSignal(datum) !== null;
+  return (
+    <button
+      type="button"
+      className="button plain toggle wide-only"
+      aria-pressed={hasDatum}
+      aria-label={words.view.measure}
+      title={`${hasDatum ? words.view.clearDatum : words.view.setDatum} (M)`}
+      onClick={markDatum}
+    >
+      <Icon name="measure" size={14} />
+      <span className="tool-label">{words.view.measure}</span>
+    </button>
+  );
+}
+
+function ExtremaToggle() {
+  const words = useText();
+  const showExtrema = useStudio((state) => state.showExtrema);
+  return (
+    <button
+      type="button"
+      className="button plain toggle wide-only"
+      aria-pressed={showExtrema}
+      aria-label={words.view.extrema}
+      title={`${words.view.extrema} (V)`}
+      onClick={toggleExtrema}
+    >
+      <Icon name="extrema" size={14} />
+    </button>
+  );
+}
+
+function SessionPill() {
+  const words = useText();
+  const session = useStudio((state) => (state.session ? state.sessions[state.session] : undefined));
+  const vehicle = useStudio((state) =>
+    session?.vehicle ? state.vehicles.find((it) => it.id === session.vehicle) : undefined,
+  );
+  if (!session) return null;
+  const switchSession = async () => {
+    const state = useStudio.getState();
+    const choices = Object.values(state.sessions)
+      .sort((a, b) => b.created - a.created)
+      .map((it) => {
+        const best = it.laps.length > 0 ? Math.min(...it.laps) : null;
+        return {
+          id: it.id,
+          text: sessionTitle(it),
+          hint: [dayText(it.created), best !== null ? lapTime(best) : null]
+            .filter(Boolean)
+            .join(" · "),
+        };
+      });
+    const chosen = await choose(text(state).view.switchSession, choices);
+    if (chosen) void open(chosen);
+  };
+  return (
+    <button
+      type="button"
+      className="session-pill"
+      aria-label={words.view.switchSession}
+      title={words.view.switchSession}
+      onClick={() => void switchSession()}
+    >
+      <span className="session-pill-title">{sessionTitle(session)}</span>
+      {vehicle && <span className="session-pill-badge wide-only">{vehicle.name}</span>}
+      <Icon name="down" size={12} />
+    </button>
+  );
+}
+
+function SyncPill() {
+  const words = useText();
+  const show = useStudio(
+    (state) =>
+      (state.folder !== null && (state.devices.length > 0 || state.receiver !== null)) ||
+      state.cloud !== null,
+  );
+  const online = useStudio(
+    (state) =>
+      state.devices.some((it) => it.near) ||
+      Boolean(state.receiver?.device) ||
+      state.cloud?.account != null,
+  );
+  if (!show) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="sync-pill wide-only"
+        aria-label={words.view.sync}
+        title={words.library.syncDrawer}
+        onClick={toggleSyncDrawer}
+      >
+        <i className={online ? "dot-online" : "dot-idle"} />
+        <span>{words.view.sync}</span>
+      </button>
+      <button
+        type="button"
+        className="button plain narrow-only"
+        aria-label={words.library.syncDrawer}
+        title={words.library.syncDrawer}
+        onClick={toggleSyncDrawer}
+      >
+        <Icon name="sync" size={16} />
+      </button>
+    </>
+  );
+}
+
+function toolsMenu(screen: Screen, words: ReturnType<typeof useText>): MenuItem[] {
+  return [
+    {
+      text: words.screens.channels,
+      key: "G 3",
+      colour: screen === "channels" ? "var(--accent)" : undefined,
+      do: () => go("channels"),
+    },
+    {
+      text: words.screens.maths,
+      key: "G 4",
+      colour: screen === "maths" ? "var(--accent)" : undefined,
+      do: () => go("maths"),
+    },
+    "line",
+    {
+      text: `${words.screens.vehicles}…`,
+      do: () => openVehiclesDialog(),
+    },
+  ];
+}
+
+function ViewMoreMenu() {
+  const words = useText();
+  const openTools = (target: Element) => {
+    const state = useStudio.getState();
+    const axis = shownAxis(state);
+    const hasCorners =
+      axis === "distance" &&
+      (state.session ? (state.details[state.session]?.track?.corners.length ?? 0) > 0 : false);
+    const hasDatum = datum.get() !== null;
+    const isZoomed = range.get() !== null;
+    const hasBack = canZoomBack.get();
+    const isPlaying = playing.get();
+    const items: MenuItem[] = [
+      {
+        text: isPlaying ? words.view.pause : words.view.play,
+        key: "P",
+        do: togglePlayback,
+      },
+      {
+        text: hasDatum ? words.view.clearDatum : words.view.setDatum,
+        key: "M",
+        do: markDatum,
+      },
+      ...(hasDatum && cursor.get() !== null
+        ? [{ text: words.view.zoomDatum, key: "↵", do: () => void zoomDatum() }]
+        : []),
+      ...(hasBack ? [{ text: words.view.zoomBack, key: "⌫", do: () => void zoomBack() }] : []),
+      ...(isZoomed ? [{ text: fitText(state), key: "F", do: fit }] : []),
+      ...(hasCorners
+        ? [
+            "line" as const,
+            { text: words.view.prevCorner, key: "[", do: () => nextCorner(-1) },
+            { text: words.view.nextCorner, key: "]", do: () => nextCorner(1) },
+            { text: words.view.zoomCorner, key: "Z", do: zoomCorner },
+          ]
+        : []),
+      "line",
+      {
+        text: words.view.extrema,
+        key: "V",
+        colour: state.showExtrema ? "var(--accent)" : undefined,
+        do: toggleExtrema,
+      },
+      {
+        text: `${words.view.distance} / ${words.view.time}`,
+        key: "D",
+        do: () => setAxis(state.axis === "distance" ? "time" : "distance"),
+      },
+      "line",
+      {
+        text: words.view.edit,
+        key: "E",
+        do: () => useStudio.setState({ editing: true, maximized: null }),
+      },
+    ];
+    openMenu(target, items);
+  };
+  return (
+    <button
+      type="button"
+      className="button plain narrow-only"
+      aria-label={words.view.moreTools}
+      title={words.view.moreTools}
+      onClick={(event) => openTools(event.currentTarget)}
+    >
+      <Icon name="more" size={16} />
+    </button>
   );
 }
 
@@ -241,7 +513,7 @@ function ViewControls() {
   if (editing) {
     return (
       <>
-        <span className="quiet">{words.view.editing}</span>
+        <span className="quiet wide-only">{words.view.editing}</span>
         <button
           type="button"
           className="button"
@@ -274,8 +546,11 @@ function ViewControls() {
   return (
     <>
       <PlaybackControls />
+      <CornerStepper />
+      <DatumToggle />
+      <ExtremaToggle />
       <ZoomReset />
-      <div title={`${words.view.distance} / ${words.view.time} (D)`}>
+      <div className="wide-only" title={`${words.view.distance} / ${words.view.time} (D)`}>
         <Switch
           label={words.view.view}
           value={axis}
@@ -295,6 +570,7 @@ function ViewControls() {
       >
         {words.view.edit}
       </button>
+      <ViewMoreMenu />
     </>
   );
 }
@@ -409,12 +685,18 @@ function NewVersion() {
   );
 }
 
-function useAppearance() {
+function useAppearance(): boolean {
   const { theme, touch } = useStudio((state) => state.settings);
+  const [isLight, setIsLight] = useState(
+    () =>
+      theme === "light" ||
+      (theme === "system" && window.matchMedia("(prefers-color-scheme: light)").matches),
+  );
   useEffect(() => {
     const system = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
       const light = theme === "light" || (theme === "system" && system.matches);
+      setIsLight(light);
       document.documentElement.dataset.theme = light ? "light" : "dark";
       document.documentElement.dataset.touch = String(touch);
       refreshColours();
@@ -423,6 +705,7 @@ function useAppearance() {
     system.addEventListener("change", apply);
     return () => system.removeEventListener("change", apply);
   }, [theme, touch]);
+  return isLight;
 }
 
 export function App() {
@@ -433,38 +716,72 @@ export function App() {
   const editing = useStudio((state) => state.editing);
   const sidebarOpen = useStudio((state) => state.sidebarOpen);
   const notice = useStudio((state) => state.notice);
-  useAppearance();
+  const isLight = useAppearance();
   useEffect(() => {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   if (!ready) return null;
   const { View } = SCREENS[screen];
+  const inTools = screen === "channels" || screen === "maths";
   return (
     <div className="app">
-      <header>
+      <header className="topbar">
         <span className="brand">
           <Mark />
           <span>
             CORNERA <b>STUDIO</b>
           </span>
         </span>
-        {screen === "laps" && session && !editing && (
+        <span className="subbar-sep wide-only" />
+        <nav className="top-nav wide-only" aria-label="Cornera Studio">
           <button
             type="button"
-            className="button plain toggle"
-            aria-pressed={sidebarOpen}
-            aria-label={words.view.sidebar}
-            title={`${words.view.sidebar} (B)`}
-            onClick={toggleSidebar}
+            aria-current={screen === "library" ? "page" : undefined}
+            title={`${words.screens.library} (G 1)`}
+            onClick={() => go("library")}
           >
-            <Icon name="sidebar" size={16} />
+            {words.screens.library}
           </button>
-        )}
-        {screen === "laps" && session && <SheetTabs />}
+          <button
+            type="button"
+            aria-current={screen === "laps" ? "page" : undefined}
+            title={`${words.screens.laps} (G 2)`}
+            onClick={() => go("laps")}
+          >
+            {words.screens.laps}
+          </button>
+          <button
+            type="button"
+            aria-current={screen === "tracks" ? "page" : undefined}
+            title={`${words.screens.tracks} (G 5)`}
+            onClick={() => go("tracks")}
+          >
+            {words.screens.tracks}
+          </button>
+          <button
+            type="button"
+            aria-current={inTools ? "page" : undefined}
+            onClick={(event) => openMenu(event.currentTarget, toolsMenu(screen, words))}
+          >
+            <span>{words.screens.tools}</span>
+            <Icon name="down" size={12} />
+          </button>
+        </nav>
         <span className="grow" />
-        {screen === "laps" && session && <ViewControls />}
+        <SessionPill />
+        <span className="grow" />
+        <SyncPill />
         <NewVersion />
+        <button
+          type="button"
+          className="button plain wide-only"
+          aria-label={words.settings.switchTheme}
+          title={words.settings.switchTheme}
+          onClick={toggleTheme}
+        >
+          <Icon name={isLight ? "moon" : "sun"} size={15} />
+        </button>
         <button
           type="button"
           className="button plain wide-only"
@@ -483,29 +800,100 @@ export function App() {
         >
           <kbd>{MAC ? "⌘ K" : "Ctrl K"}</kbd>
         </button>
+        <button
+          type="button"
+          className="button plain wide-only"
+          aria-current={screen === "settings" ? "page" : undefined}
+          aria-label={words.screens.settings}
+          title={`${words.screens.settings} (G 6)`}
+          onClick={() => go("settings")}
+        >
+          <Icon name="settings" size={16} />
+        </button>
+        <button
+          type="button"
+          className="button plain narrow-only"
+          aria-label={words.palette.open}
+          onClick={() => void openPalette()}
+        >
+          <Icon name="search" size={16} />
+        </button>
       </header>
-      <nav aria-label="Cornera Studio">
-        {SCREEN_ORDER.map((id, index) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={id === screen ? "page" : undefined}
-            title={`${words.screens[id]} (G ${index + 1})`}
-            onClick={() => go(id)}
-          >
-            <Icon name={SCREENS[id].icon} size={20} />
-            {words.screens[id]}
-          </button>
-        ))}
-      </nav>
+      {screen === "laps" && session && (
+        <div className="subbar">
+          {!editing && (
+            <button
+              type="button"
+              className="button plain toggle"
+              aria-pressed={sidebarOpen}
+              aria-label={words.view.sidebar}
+              title={`${words.view.sidebar} (B)`}
+              onClick={toggleSidebar}
+            >
+              <Icon name="sidebar" size={16} />
+            </button>
+          )}
+          <WorkbookButton />
+          <span className="subbar-sep wide-only" />
+          <SheetTabs />
+          <span className="grow" />
+          <ViewControls />
+        </div>
+      )}
       <main>
         <View />
       </main>
+      <nav className="bottom-nav narrow-only" aria-label="Cornera Studio">
+        <button
+          type="button"
+          aria-current={screen === "library" ? "page" : undefined}
+          onClick={() => go("library")}
+        >
+          <Icon name="library" size={20} />
+          {words.screens.library}
+        </button>
+        <button
+          type="button"
+          aria-current={screen === "laps" ? "page" : undefined}
+          onClick={() => go("laps")}
+        >
+          <Icon name="laps" size={20} />
+          {words.screens.laps}
+        </button>
+        <button
+          type="button"
+          aria-current={screen === "tracks" ? "page" : undefined}
+          onClick={() => go("tracks")}
+        >
+          <Icon name="tracks" size={20} />
+          {words.screens.tracks}
+        </button>
+        <button
+          type="button"
+          aria-current={inTools ? "page" : undefined}
+          onClick={(event) => openMenu(event.currentTarget, toolsMenu(screen, words))}
+        >
+          <Icon name="tools" size={20} />
+          {words.screens.tools}
+        </button>
+        <button
+          type="button"
+          aria-current={screen === "settings" ? "page" : undefined}
+          onClick={() => go("settings")}
+        >
+          <Icon name="settings" size={20} />
+          {words.screens.settings}
+        </button>
+      </nav>
       <Status />
       <MenuLayer />
       <ChooserLayer />
       <QuestionLayer />
       <ShortcutsLayer />
+      <SheetWizardLayer />
+      <SyncDrawerLayer />
+      <ConnectWizardLayer />
+      <VehiclesDialogLayer />
       {notice && (
         <output className={notice.bad ? "notice wrong" : "notice"} style={{ padding: 0 }}>
           <button

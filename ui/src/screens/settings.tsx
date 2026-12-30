@@ -2,6 +2,7 @@ import { type Language, languages } from "../i18n/index.ts";
 import { Field, Switch, TextInput } from "../parts/fields.tsx";
 import { Icon } from "../parts/icons.tsx";
 import { openShortcuts } from "../parts/shortcuts.tsx";
+import { openVehiclesDialog } from "../parts/vehicles-dialog.tsx";
 import { ask } from "../service/client.ts";
 import { forgetPlaces } from "../service/images.ts";
 import type { Imagery } from "../service/types.ts";
@@ -9,6 +10,7 @@ import {
   attempt,
   languageOf,
   lookForUpdate,
+  notify,
   saveSettings,
   useStudio,
   useText,
@@ -48,11 +50,16 @@ export function SettingsScreen() {
   const settings = useStudio((state) => state.settings);
   const language = useStudio(languageOf);
   const folder = useStudio((state) => state.folder);
+  const vehicles = useStudio((state) => state.vehicles);
   const imagery = useStudio((state) => state.catalog.imagery);
   const keyed = imagery.filter((it) => it.url.includes("{key}"));
+  const copyFolder = () => {
+    if (!folder) return;
+    void navigator.clipboard?.writeText(folder).then(() => notify(words.settings.copied));
+  };
   return (
     <div className="panel" style={{ height: "100%", padding: 24, background: "var(--ground)" }}>
-      <div style={{ display: "grid", gap: 14, width: "min(560px, 100%)" }}>
+      <div style={{ display: "grid", gap: 14, width: "min(600px, 100%)", margin: "0 auto" }}>
         <div className="surface-card">
           <h2>{words.settings.appearance}</h2>
           <Field label={words.settings.theme} inline>
@@ -97,12 +104,38 @@ export function SettingsScreen() {
           </div>
         )}
         <div className="surface-card">
+          <div className="row">
+            <h2 className="grow">{words.vehicles.title}</h2>
+            <button type="button" className="button" onClick={() => openVehiclesDialog()}>
+              <Icon name="vehicle" size={16} />
+              {words.vehicles.manage}
+            </button>
+          </div>
+          {vehicles.length === 0 ? (
+            <p className="quiet">{words.vehicles.empty}</p>
+          ) : (
+            <div className="chips">
+              {vehicles.map((it) => (
+                <button key={it.id} type="button" onClick={() => openVehiclesDialog(it.id)}>
+                  {it.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="surface-card">
           <h2>{words.settings.data}</h2>
           {folder === null ? (
             <p className="quiet">{words.browser.kept}</p>
           ) : (
             <Field label={words.settings.folder}>
-              <input className="input figure" readOnly value={folder} />
+              <div className="row">
+                <input className="input figure grow" readOnly value={folder} />
+                <button type="button" className="button" onClick={copyFolder}>
+                  <Icon name="copy" size={14} />
+                  {words.common.copy}
+                </button>
+              </div>
             </Field>
           )}
         </div>

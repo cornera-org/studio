@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { toggleSidebar } from "../commands.ts";
+import { toggleSidebar, toggleWholeSession } from "../commands.ts";
 import { lapTime, signed } from "../i18n/format.ts";
 import { addTile, configureTile } from "../layout/edit.ts";
 import { tiles } from "../layout/tree.ts";
@@ -14,6 +14,7 @@ import { bestLap, duration, type LapRef, rivals, sameLap } from "../state/laps.t
 import {
   attempt,
   currentWorkbook,
+  lapOf,
   load,
   show,
   text,
@@ -53,6 +54,7 @@ export async function chooseReference() {
 function LapPanel() {
   const words = useText();
   const session = useStudio((state) => (state.session ? state.sessions[state.session] : undefined));
+  const sessions = useStudio((state) => state.sessions);
   const detail = useStudio((state) => (state.session ? state.details[state.session] : undefined));
   const reference = useStudio((state) => state.reference);
   const chosen = useStudio((state) => state.laps);
@@ -60,8 +62,37 @@ function LapPanel() {
   if (!session) return null;
   const best = bestLap(detail);
   const bestTime = detail?.laps.find((it) => it.number === best);
-  const other = reference && reference.session !== session.id;
+  const activeRef = reference ?? (best !== null ? { session: session.id, lap: best } : null);
+  const refLap = activeRef ? lapOf(useStudio.getState(), activeRef) : undefined;
+  const refSession = activeRef ? sessions[activeRef.session] : undefined;
+  const other = activeRef && activeRef.session !== session.id;
+  const refBase = refLap ?? bestTime;
   const whole: LapRef = { session: session.id, lap: 0 };
+  const isWhole = chosen.some((it) => sameLap(it, whole));
+
+  const openRefMenu = (target: Element) => {
+    openMenu(target, [
+      {
+        text: words.laps.sessionBest,
+        colour: !reference ? "var(--accent)" : undefined,
+        do: () => useStudio.setState({ reference: null }),
+      },
+      ...(detail && detail.laps.length > 0 ? ["line" as const] : []),
+      ...(detail?.laps ?? []).map((lap) => {
+        const ref: LapRef = { session: session.id, lap: lap.number };
+        const isCurrent = reference !== null && sameLap(reference, ref);
+        return {
+          text: `${words.common.lap} ${lap.number}`,
+          key: lapTime(duration(lap)),
+          colour: isCurrent ? "var(--accent)" : undefined,
+          do: () => useStudio.setState({ reference: ref }),
+        };
+      }),
+      "line",
+      { text: `${words.laps.otherSessions}…`, do: () => void chooseReference() },
+    ]);
+  };
+
   return (
     <aside className="panel">
       <div className="row">
@@ -81,35 +112,64 @@ function LapPanel() {
           <Icon name="close" size={14} />
         </button>
       </div>
-      <div className="laplist">
+
+      {activeRef && (
+        <div className="ref-card">
+          <div className="ref-card-top">
+            <span>
+              {words.laps.reference.slice(0, 3).toUpperCase()} · {words.common.lap} {activeRef.lap}
+            </span>
+            <button
+              type="button"
+              className="ref-change-btn"
+              title={`${words.laps.compareWith} (R)`}
+              onClick={(event) => openRefMenu(event.currentTarget)}
+            >
+              <span>{words.laps.changeRef}</span>
+              <Icon name="down" size={11} />
+            </button>
+          </div>
+          <div className="ref-card-main">
+            <b className="figure ref-card-time">{lapTime(refLap ? duration(refLap) : null)}</b>
+            <span className="quiet ref-card-source">
+              {!reference
+                ? words.laps.sessionBest
+                : other && refSession
+                  ? `${sessionTitle(refSession)} · ${dayText(refSession.created)}`
+                  : `${words.common.lap} ${activeRef.lap}`}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="laplist-head">
+        <span className="label">
+          {words.common.laps} ({detail?.laps.length ?? 0})
+        </span>
         <button
           type="button"
-          aria-pressed={chosen.some((it) => sameLap(it, whole))}
-          onClick={() => show([whole])}
+          className="tile-chip toggle"
+          aria-pressed={isWhole}
+          title={`${words.laps.whole} (W)`}
+          onClick={toggleWholeSession}
         >
-          <i className="mark" />
-          <span className="name">{words.laps.whole}</span>
-          <span className="off">{lapTime(session.duration, 0)}</span>
+          {words.laps.whole}
         </button>
+      </div>
+
+      <div className="laplist">
         {detail?.laps.map((lap) => {
-          const ref = { session: session.id, lap: lap.number };
+          const ref: LapRef = { session: session.id, lap: lap.number };
           const on = shown.find((it) => sameLap(it, ref));
           const colour = on && `var(--${lapColour(on.colour)})`;
-          const off = bestTime ? duration(lap) - duration(bestTime) : 0;
+          const isRef = activeRef !== null && sameLap(activeRef, ref);
+          const off = refBase ? duration(lap) - duration(refBase) : 0;
           return (
-            <button
+            <div
               key={lap.number}
-              type="button"
-              aria-pressed={on !== undefined}
+              className="lap-row"
+              data-active={on !== undefined || undefined}
               onPointerEnter={() => ahead.lap(ref)}
-              // One lap against the reference is what people want most. The
-              // mark, or Ctrl, adds one more.
-              onClick={(event) => {
-                const more = event.ctrlKey || event.metaKey || event.shiftKey;
-                const mark = (event.target as Element).classList.contains("mark");
-                if (more || mark) toggleLap(ref);
-                else show([ref]);
-              }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 openMenu(event, [
@@ -121,52 +181,64 @@ function LapPanel() {
                 ]);
               }}
             >
-              <i
-                className="mark"
-                style={{ background: colour, borderColor: colour }}
-                title={words.common.lap}
+              <button
+                type="button"
+                className="lap-check"
+                aria-label={words.laps.toggleOverlay}
+                aria-pressed={on !== undefined}
+                title={words.laps.toggleOverlay}
+                style={colour ? { background: colour, borderColor: colour } : undefined}
+                onClick={() => toggleLap(ref)}
               />
-              <span className="off">{lap.number}</span>
-              <span style={{ color: lap.number === best ? "var(--lap-0)" : undefined }}>
-                {lapTime(duration(lap))}
-              </span>
-              <span className="off">
-                {reference && sameLap(reference, ref) ? (
-                  <span className="tag">{words.laps.reference.slice(0, 3).toLowerCase()}</span>
-                ) : lap.number === best ? (
-                  words.laps.best
+              <button
+                type="button"
+                className="lap-main-btn"
+                onClick={(event) => {
+                  const more = event.ctrlKey || event.metaKey || event.shiftKey;
+                  if (more) toggleLap(ref);
+                  else show([ref]);
+                }}
+              >
+                <span className="off">{lap.number}</span>
+                <span style={{ color: lap.number === best ? "var(--lap-0)" : undefined }}>
+                  {lapTime(duration(lap))}
+                </span>
+              </button>
+              <span className="lap-right">
+                {isRef ? (
+                  <span className="tag">{words.laps.reference.slice(0, 3).toUpperCase()}</span>
                 ) : (
-                  signed(off, 2)
+                  <>
+                    <span className="off lap-delta-text">
+                      {lap.number === best && !other ? words.laps.best : signed(off, 2)}
+                    </span>
+                    <button
+                      type="button"
+                      className="lap-ref-btn"
+                      title={words.laps.useAsReference}
+                      onClick={() => useStudio.setState({ reference: ref })}
+                    >
+                      {words.laps.setRef}
+                    </button>
+                  </>
                 )}
               </span>
-            </button>
+            </div>
           );
         })}
       </div>
-      <div className="field">
-        <span>{words.laps.compareWith}</span>
-        <button
-          type="button"
-          className="button compare-btn"
-          title={`${words.laps.compareWith} (R)`}
-          onClick={(event) =>
-            openMenu(event.currentTarget, [
-              {
-                text: words.laps.sessionBest,
-                do: () => useStudio.setState({ reference: null }),
-              },
-              { text: `${words.laps.otherSessions}…`, do: () => void chooseReference() },
-            ])
-          }
-        >
-          <span>
-            {reference
-              ? `${other ? `${dayText(reference.session.slice(0, 10))} · ` : ""}${words.common.lap} ${reference.lap}`
-              : words.laps.sessionBest}
-          </span>
-          <Icon name="down" size={13} />
-        </button>
-      </div>
+
+      <button
+        type="button"
+        className="button compare-btn"
+        title={`${words.laps.compareWith} (R)`}
+        onClick={() => void chooseReference()}
+      >
+        <Icon name="plus" size={13} />
+        <span className="grow" style={{ textAlign: "left" }}>
+          {words.laps.otherSessions}
+        </span>
+      </button>
     </aside>
   );
 }

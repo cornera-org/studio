@@ -161,6 +161,7 @@ function Traces({ settings, configure }: TileProps<TracesSettings>) {
   const over = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const showExtrema = useStudio((state) => state.showExtrema);
+  const editing = useStudio((state) => state.editing);
 
   const paint = useCallback<Paint>(
     (context, width, height) => {
@@ -632,6 +633,21 @@ function Traces({ settings, configure }: TileProps<TracesSettings>) {
                   <b>{look.name}</b> <small>{look.unit}</small>
                 </span>
               ))}
+              {!editing && panes.length > 1 && (
+                <button
+                  type="button"
+                  className="pane-close"
+                  aria-label={words.tile.removePane}
+                  title={words.tile.removePane}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    change(index, () => null);
+                  }}
+                >
+                  <Icon name="close" size={11} />
+                </button>
+              )}
             </span>
             <span className="grow" />
             <span className="pane-values" hidden>
@@ -785,11 +801,33 @@ function Options({ settings, configure }: TileProps<TracesSettings>) {
   );
 }
 
+function Actions({ settings, configure }: TileProps<TracesSettings>) {
+  const words = useText();
+  const add = async () => {
+    const channel = await chooseChannel(true);
+    if (!channel) return;
+    const panes = [...settings.panes, ...otherPanes(useStudio.getState(), settings)];
+    configure({ panes: [...panes, { channels: [channel], height: 1 }] });
+  };
+  return (
+    <button
+      type="button"
+      className="tile-chip"
+      title={`${words.tile.addChannel} (C)`}
+      onClick={() => void add()}
+    >
+      <Icon name="plus" size={12} />
+      <span>{words.tile.channel}</span>
+    </button>
+  );
+}
+
 export const traces = kind<TracesSettings>({
   icon: "traces",
   settings: { panes: [{ channels: ["speed"], height: 1 }], others: true },
   View: Traces,
   Options,
+  Actions,
   legend: true,
   needs: (settings) => ({ channels: settings.panes.flatMap((it) => it.channels) }),
 });

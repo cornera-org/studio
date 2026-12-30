@@ -3,6 +3,8 @@ import { en } from "../src/i18n/en.ts";
 import { bytes, decimalsFor, lapTime, metres, number, signed } from "../src/i18n/format.ts";
 import { dictionaries } from "../src/i18n/index.ts";
 import { search } from "../src/parts/chooser.tsx";
+import { FORMULA_TEMPLATES } from "../src/parts/formula-wizard.tsx";
+import { VEHICLE_PRESETS } from "../src/parts/vehicles-dialog.tsx";
 import { formulaName } from "../src/screens/maths.tsx";
 
 test("times and numbers", () => {
@@ -52,5 +54,17 @@ test("all languages have texts of the same kind", () => {
   for (const [language, texts] of Object.entries(dictionaries)) {
     compare(en, texts, language);
     compare(texts, en, language);
+  }
+});
+
+test("formula templates and vehicle presets use valid identifiers", () => {
+  for (const tpl of FORMULA_TEMPLATES) {
+    expect(formulaName(tpl.name)).toBe(tpl.name);
+    expect(tpl.text.trim().length).toBeGreaterThan(0);
+  }
+  for (const constants of Object.values(VEHICLE_PRESETS)) {
+    for (const constant of constants) {
+      expect(formulaName(constant.name)).toBe(constant.name);
+    }
   }
 });

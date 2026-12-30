@@ -159,8 +159,23 @@ const TileFrame = memo(function TileFrame({
     [tile.id],
   );
   if (!kind) return <div className="tile" data-tile={tile.id} />;
-  const { View, Subtitle, legend } = kind;
+  const { View, Subtitle, Actions, legend, headerless } = kind;
   const props = { settings: tile.settings, configure };
+  const maxButton = (extra?: string) => (
+    <button
+      type="button"
+      className={
+        maximized
+          ? `button plain tile-max active${extra ? ` ${extra}` : ""}`
+          : `button plain tile-max${extra ? ` ${extra}` : ""}`
+      }
+      aria-label={maximized ? words.view.restore : words.view.maximize}
+      title={`${maximized ? words.view.restore : words.view.maximize} (X)`}
+      onClick={() => useStudio.setState({ maximized: maximized ? null : tile.id })}
+    >
+      <Icon name={maximized ? "minimize" : "maximize"} size={13} />
+    </button>
+  );
   return (
     <section
       className={selected ? "tile selected" : "tile"}
@@ -173,37 +188,36 @@ const TileFrame = memo(function TileFrame({
       }}
       onPointerDownCapture={() => editing && useStudio.setState({ selected: tile.id })}
     >
-      <header
-        {...(editing ? drag.handlers : {})}
-        onDoubleClick={() =>
-          !editing && useStudio.setState({ maximized: maximized ? null : tile.id })
-        }
-      >
-        <h3>{words.tiles[tile.type as KindName]}</h3>
-        {Subtitle && <Subtitle {...props} />}
-        {legend && <Legend />}
-        <span className="grow" />
-        {editing ? (
-          <button
-            type="button"
-            className="button plain"
-            aria-label={words.layout.remove}
-            onClick={() => removeTile(tile.id)}
-          >
-            <Icon name="close" size={14} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={maximized ? "button plain tile-max active" : "button plain tile-max"}
-            aria-label={maximized ? words.view.restore : words.view.maximize}
-            title={`${maximized ? words.view.restore : words.view.maximize} (X)`}
-            onClick={() => useStudio.setState({ maximized: maximized ? null : tile.id })}
-          >
-            <Icon name={maximized ? "minimize" : "maximize"} size={13} />
-          </button>
-        )}
-      </header>
+      {headerless && !editing ? (
+        maxButton("tile-max-float")
+      ) : (
+        <header
+          {...(editing ? drag.handlers : {})}
+          onDoubleClick={(event) => {
+            if (!editing && !(event.target as Element).closest("button")) {
+              useStudio.setState({ maximized: maximized ? null : tile.id });
+            }
+          }}
+        >
+          <h3>{words.tiles[tile.type as KindName]}</h3>
+          {Subtitle && <Subtitle {...props} />}
+          {legend && <Legend />}
+          <span className="grow" />
+          {!editing && Actions && <Actions {...props} />}
+          {editing ? (
+            <button
+              type="button"
+              className="button plain"
+              aria-label={words.layout.remove}
+              onClick={() => removeTile(tile.id)}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          ) : (
+            maxButton()
+          )}
+        </header>
+      )}
       <div className="body">
         <View {...props} />
       </div>

@@ -12,6 +12,8 @@ import { tiles } from "./layout/tree.ts";
 import { toggleMaximizeTile } from "./layout/workbench.tsx";
 import { type Choice, choose, closeChooser, isChoosing } from "./parts/chooser.tsx";
 import { closeShortcuts, MAC, openShortcuts, toggleShortcuts } from "./parts/shortcuts.tsx";
+import { openSyncDrawer } from "./parts/sync-drawer.tsx";
+import { openVehiclesDialog } from "./parts/vehicles-dialog.tsx";
 import { chooseReference } from "./screens/laps.tsx";
 import { dayText, sessionTitle } from "./screens/names.ts";
 import { bestLap, duration } from "./state/laps.ts";
@@ -212,6 +214,8 @@ export async function openPalette() {
     }
   }
   add({ id: "theme", text: words.settings.switchTheme }, toggleTheme);
+  add({ id: "vehicles", text: `${words.screens.vehicles}…` }, () => openVehiclesDialog());
+  add({ id: "sync", text: words.library.syncDrawer }, openSyncDrawer);
   add({ id: "shortcuts", text: words.shortcuts.title, key: "?" }, openShortcuts);
   SCREEN_ORDER.forEach((id, index) => {
     add({ id: `go/${id}`, text: words.screens[id], key: `G ${index + 1}` }, () => go(id));
