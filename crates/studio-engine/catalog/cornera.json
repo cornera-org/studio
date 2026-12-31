@@ -27,7 +27,7 @@
   "receiver": { "service": "_cornera-upload._tcp", "port": 8445, "protocol": "cornera-upload-1" },
   "cloud": {
     "title": "Cornera cloud",
-    "address": "https://peaceful-zebra-32.convex.site",
+    "address": "https://laudable-bat-669.eu-west-1.convex.site",
     "protocol": "cornera-cloud-1"
   }
 }

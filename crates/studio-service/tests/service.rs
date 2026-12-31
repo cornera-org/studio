@@ -718,7 +718,7 @@ fn copies_from_the_cloud() {
     assert_eq!(start["cloud"]["account"], Value::Null, "nobody signed in");
     let kind = json!({ "title": "Cloud", "address": address, "protocol": "cornera-cloud-1" });
     let file = first.path.join("data/catalog/cloud.json");
-    std::fs::write(file, json!({ "cloud": kind }).to_string()).unwrap();
+    std::fs::write(&file, json!({ "cloud": kind }).to_string()).unwrap();
     let service = Service::open(first.path.join("data"), |_| ()).unwrap();
     let ask = |request: Value| match service.call(&request.to_string()) {
         Ok(Reply::Json(text)) => Ok(serde_json::from_str::<Value>(&text).unwrap()),
@@ -806,6 +806,22 @@ fn copies_from_the_cloud() {
         assert_eq!(mode & 0o777, 0o600);
     }
     assert!(std::fs::read_to_string(&saved).unwrap().contains(&address));
+    // A server that moved wants a new sign-in, and never gets the old secret.
+    let mut moved = kind.clone();
+    moved["address"] = json!(address.replace("127.0.0.1", "localhost"));
+    std::fs::write(&file, json!({ "cloud": moved }).to_string()).unwrap();
+    let before = asked.lock().unwrap().len();
+    let later = Service::open(first.path.join("data"), |_| ()).unwrap();
+    for request in ["start", "cloud_account"] {
+        let Ok(Reply::Json(text)) = later.call(&json!({ "do": request }).to_string()) else {
+            panic!("{request} failed");
+        };
+        let now: Value = serde_json::from_str(&text).unwrap();
+        let account = now.get("cloud").unwrap_or(&now)["account"].clone();
+        assert_eq!(account, Value::Null, "{request}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), before);
+
     let out = ask(json!({ "do": "cloud_sign_out" })).unwrap();
     assert_eq!(out["account"], Value::Null);
     assert!(!std::fs::read_to_string(&saved).unwrap().contains(&address));
