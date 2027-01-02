@@ -40,25 +40,27 @@ Download from [Releases](https://github.com/cornera-org/studio/releases):
 
 ## Build
 
-Requires Rust, Node.js 24, [just](https://just.systems), and on Linux `libwebkit2gtk-4.1-dev librsvg2-dev`.
+Needs [Rust](https://rustup.rs), Node.js 24, [just](https://just.systems), [pre-commit](https://pre-commit.com),
+and on Debian or Ubuntu `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev`.
 
 ```sh
-just setup      # install packages and Git hooks (once)
-just dev        # run desktop app
-just test       # run Rust, WASM, and UI tests
-just lint       # fmt, clippy, Biome, and tsc
-just build      # build installers for this OS
-just page       # build static web app into ui/dist-web
+just setup      # once: packages and Git hooks
+just dev        # run the desktop app
+just show-page  # or the web app
+just check      # everything CI checks, before a pull request
 ```
 
-| Path | Role |
+`just` lists the other commands.
+
+## Where things are
+
+| | |
 | --- | --- |
-| `crates/studio-engine` | File readers, laps, track alignment, stats, formulas |
-| `crates/studio-link` | Device discovery, pairing, sync, cloud, imagery |
-| `crates/studio-service` | Library, open sessions, JSON request/reply API |
-| `crates/studio-web` | WebAssembly host for the browser build |
-| `ui/` | React interface with canvas plots (`ui/web/` for browser) |
-| `app/` | Tauri desktop shell |
+| [docs/development.md](docs/development.md) | Parts of the code, tests, releases |
+| [docs/data.md](docs/data.md) | Files in the data folder |
+| [docs/catalogs.md](docs/catalogs.md) | Add loggers, channels, units and imagery without code |
+| [docs/maths.md](docs/maths.md) | Formulas |
+| [AGENTS.md](AGENTS.md) | Rules for changes, for people and coding agents |
 
 ## Sources & License
 

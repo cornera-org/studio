@@ -1,6 +1,6 @@
 //! Sessions of Cornera's loggers as files: `.mses` is a tar archive of what the
-//! logger has of one, and `.mevt` an event that names some of them (README.md
-//! of mako-rpc, "Sessions and events as files").
+//! logger has of one, and `.mevt` an event that names some of them (`docs/files.md`
+//! in mako-rpc).
 
 use serde::Deserialize;
 use std::fs::{self, File};

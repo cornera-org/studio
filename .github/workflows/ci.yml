@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Libraries of the window
+      - name: Libraries of the window, and just
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
+          sudo apt-get install -y --no-install-recommends just libwebkit2gtk-4.1-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -36,29 +36,9 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - name: Service for a web page
-        run: cargo build --release -p studio-web --target wasm32-wasip1
-      - name: Interface
+      - run: npm ci
         working-directory: ui
-        run: |
-          npm ci
-          npm run lint
-          npm run typecheck
-          npm test
-          npm run build
-          npm run page
-      - name: Types of the interface are current
-        run: |
-          cargo run -q -p studio-service --features ts --example types > ui/src/service/types.ts
-          git diff --exit-code ui/src/service/types.ts
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Lint
-        run: |
-          cargo clippy --workspace --all-targets --all-features -- -D warnings
-          cargo clippy -p studio-web --target wasm32-wasip1 -- -D warnings
-      - name: Test
-        run: cargo test --workspace
+      - run: just check
 
   # Pairing, copying and receiving with the software of a released Mako.
   device:

@@ -3,6 +3,10 @@
 default:
     @just --list
 
+# Everything that CI checks, except for the virtual Mako.
+check: lint types-current test page
+    cd ui && npm run build
+
 # Once: the interface's packages and the Git hooks.
 setup:
     rustup target add wasm32-wasip1
@@ -46,12 +50,17 @@ test: wasm
 test-device simulator:
     tools/simulator.sh {{simulator}}
 
+# Format, clippy, Biome and tsc. Needs the web view, as it includes the window.
 lint:
     cargo fmt --all --check
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo clippy -p studio-web --target wasm32-wasip1 -- -D warnings
     cd ui && npm run lint && npm run typecheck
 
 # TypeScript definitions from the Rust types.
 types:
     cargo run -q -p studio-service --features ts --example types > ui/src/service/types.ts
+
+# Fails if `just types` was forgotten.
+types-current:
+    cargo run -q -p studio-service --features ts --example types | diff - ui/src/service/types.ts

@@ -1,21 +1,10 @@
 # AGENTS.md — studio
 
-Desktop analysis of logger recordings. Rust workspace with a React interface in a
-Tauri window, or in a web page without a server; see `README.md` for the parts and the data folder.
+Rules for changes. What the parts are and how they work together: `docs/development.md`.
 
-## Build and check
-
-```sh
-just setup   # once: npm packages and Git hooks
-just test    # Rust and interface tests; no device needed
-just lint    # rustfmt, clippy, Biome and tsc, as in CI
-just types   # after changing a Rust type that the interface sees
-just web     # the interface in a browser, with the app's service behind it
-just show-page   # the web page, with the service as WebAssembly inside of it
-just test-device ../mako-sim   # pairing, copying and receiving with a virtual Mako
-```
-
-The pre-commit hooks run the same checks.
+- `just check` has to pass. Add `just test-device ../mako-sim` after changes to `studio-link`.
+- The repository is **public**, with its history and CI logs: no recordings, names, places or addresses of real people.
+- A release needs a yes of the maintainer.
 
 ## Rules
 
@@ -42,16 +31,8 @@ The pre-commit hooks run the same checks.
 
 ## In a web page
 
-- The same code, built for `wasm32-wasip1`: files, clocks and randomness work as
-  everywhere, because `ui/web/system.ts` plays the system. What the target lacks
-  is threads (`parallel.rs` does one after the other) and the network
-  (`studio-link/src/browser.rs` instead of `network/`). Do not add other
-  `cfg(target_family = "wasm")` if one of these can do it.
-- `Start.folder` is `null` there. The interface hides what needs the local
-  network because the service sends no kinds of devices and no receiver.
-- An image from the internet cannot be waited for: reading `/web/<address>`
-  fails, the page gets it, and asks the same again. So a request that reads the
-  internet must not change anything before.
+- No new `cfg(target_family = "wasm")` if `ui/web/system.ts`, `parallel.rs` or `browser.rs` can do it.
+- A request that reads the internet must not change anything before it has all answers, because it is asked again.
 - All that a request changed is kept, or nothing of it (`ui/web/files.ts`).
 - Below 900 pixels the panels are under one another and fingers scroll up and
   down over the plots. Check both widths after changing a screen.
@@ -68,4 +49,5 @@ The pre-commit hooks run the same checks.
 ## Text
 
 Short and precise, in every language of `ui/src/i18n`; the built-in catalog has
-the names of channels in the same ones. Values are larger than words. A formula mistake tells where and what, not that something failed.
+the names of channels in the same ones. Values are larger than words. A formula
+mistake tells where and what, not that something failed.
